@@ -4,7 +4,7 @@ import {
   classroomStateStorage,
   normalizeMonthlyScores,
   flattenQuestionSetsForCloud,
-  parseCloudQuestionsToSets,
+  parseCloudQuestionsAndPrizes,
 } from './classroomStateStorage';
 
 const URL_STORAGE_KEY = 'tro_ly_gsheet_webapp_url_v1';
@@ -294,6 +294,7 @@ export const googleSheetSync = {
   collectLocalSnapshot(): SheetSyncPayload {
     const classes = sortClassesByGrade(classStorage.getClasses());
     const qBank = classroomStateStorage.getQuestionBank();
+    const prizes = classroomStateStorage.getPrizeList();
     const classStates: Record<string, RemoteClassStateItem> = {};
 
     classes.forEach((cls) => {
@@ -312,7 +313,7 @@ export const googleSheetSync = {
 
     return {
       classes,
-      questions: flattenQuestionSetsForCloud(qBank),
+      questions: flattenQuestionSetsForCloud(qBank, prizes),
       classStates,
     };
   },
@@ -357,10 +358,14 @@ export const googleSheetSync = {
 
       if (Array.isArray(questions) && questions.length > 0) {
         const currentQ = classroomStateStorage.getQuestionBank();
+        const { sets, prizes } = parseCloudQuestionsAndPrizes(questions);
         classroomStateStorage.saveQuestionBank({
           ...currentQ,
-          sets: parseCloudQuestionsToSets(questions),
+          sets,
         });
+        if (prizes && prizes.length > 0) {
+          classroomStateStorage.savePrizeList(prizes);
+        }
       }
 
       if (classStates && typeof classStates === 'object') {

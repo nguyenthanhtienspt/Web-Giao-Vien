@@ -24,6 +24,7 @@ import {
   TrendingUp,
   Download,
   Medal,
+  Gift,
 } from 'lucide-react';
 import {
   GroupScore,
@@ -59,6 +60,7 @@ interface ScoreboardTabProps {
   onResetMonthScores: (monthKey: string) => void;
   canUndoStudentScore: boolean;
   onUndoStudentScore: () => void;
+  onOpenRewardSpin?: (studentName: string) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -139,6 +141,7 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
   onResetMonthScores,
   canUndoStudentScore,
   onUndoStudentScore,
+  onOpenRewardSpin,
   onNotify,
 }) => {
   const [scoreMode, setScoreMode] = useState<'students' | 'podium' | 'groups'>('students');
@@ -1077,6 +1080,16 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                     <span className="text-xs text-slate-400 font-semibold">
                       Điểm: {rankedStudents[0].grades.map(formatGradeValue).join(', ')} ({rankedStudents[0].count} cột)
                     </span>
+                    {onOpenRewardSpin && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenRewardSpin(rankedStudents[0].name)}
+                        className="mt-1 px-3.5 py-1 rounded-xl bg-primary hover:bg-primary-hover text-on-primary text-xs font-display font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                      >
+                        <Gift className="w-3.5 h-3.5" />
+                        <span>Thưởng lượt quay quà</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -1619,6 +1632,17 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                             >
                               Ghi
                             </button>
+                            {onOpenRewardSpin && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenRewardSpin(st.name)}
+                                className="px-2.5 py-1 rounded-lg bg-tertiary hover:bg-amber-400 text-on-tertiary font-bold flex items-center gap-1 cursor-pointer"
+                                title={`Thưởng lượt quay quà cho ${st.name}`}
+                              >
+                                <Gift className="w-3.5 h-3.5" />
+                                <span>Quay quà</span>
+                              </button>
+                            )}
                           </form>
                         </div>
                       )}

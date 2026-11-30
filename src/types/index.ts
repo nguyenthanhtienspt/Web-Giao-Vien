@@ -2,7 +2,23 @@
  * Shared types for Classroom Projector Assistant
  */
 
-export type TabId = 'random' | 'groups' | 'timer' | 'scores';
+export type TabId = 'random' | 'groups' | 'timer' | 'scores' | 'rewards';
+
+export interface PrizeItem {
+  id: string;
+  name: string;
+  /** null = unlimited spins; number >= 0 = remaining inventory */
+  quantity: number | null;
+  enabled: boolean;
+}
+
+export interface PrizeHistoryEntry {
+  id: string;
+  prizeName: string;
+  studentName?: string;
+  className?: string;
+  timestamp: string;
+}
 
 export interface GroupItem {
   id: number;

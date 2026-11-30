@@ -1,4 +1,11 @@
-import { GroupItem, GroupScore, ClassMonthlyStudentScores, ClassMonthlyGradeDates } from '../types';
+import {
+  GroupItem,
+  GroupScore,
+  ClassMonthlyStudentScores,
+  ClassMonthlyGradeDates,
+  PrizeItem,
+  PrizeHistoryEntry,
+} from '../types';
 
 export const SCORE_GROUP_PALETTES = [
   { color: 'border-blue-500', badgeColor: 'bg-blue-600' },
@@ -33,6 +40,55 @@ const STUDENT_GRADE_DATES_KEY = 'tro_ly_student_grade_dates_v1';
 const LEGACY_SCOREBOARD_KEY = 'tro_ly_lop_hoc_scoreboard_v2';
 const QUESTION_BANK_KEY = 'tro_ly_question_bank_v2';
 const LEGACY_QUESTION_BANK_KEY = 'tro_ly_question_bank_v1';
+const PRIZE_LIST_KEY = 'tro_ly_prize_list_v1';
+const PRIZE_HISTORY_KEY = 'tro_ly_prize_history_v1';
+
+export const DEFAULT_PRIZES: PrizeItem[] = [
+  { id: 'p_1', name: 'Bút bi may mắn 🖊️', quantity: 5, enabled: true },
+  { id: 'p_2', name: 'Điểm 10 miệng xuất sắc 🌟', quantity: null, enabled: true },
+  { id: 'p_3', name: 'Miễn 1 lần kiểm tra bài cũ 🛡️', quantity: 3, enabled: true },
+  { id: 'p_4', name: 'Kẹo ngọt ngào 🍬', quantity: 10, enabled: true },
+  { id: 'p_5', name: 'Thêm 1 lượt quay nữa 🔄', quantity: null, enabled: true },
+  { id: 'p_6', name: 'Tràng pháo tay toàn lớp 👏', quantity: null, enabled: true },
+  { id: 'p_7', name: 'Quyển vở mới 📓', quantity: 3, enabled: true },
+  { id: 'p_8', name: 'Được chọn bạn trả lời tiếp 🤝', quantity: null, enabled: true },
+];
+
+export function parsePrizeLines(text: string): PrizeItem[] {
+  const lines = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  return lines.map((line, idx) => {
+    const pipeIdx = line.lastIndexOf('|');
+    if (pipeIdx !== -1) {
+      const namePart = line.slice(0, pipeIdx).trim();
+      const qtyRaw = line.slice(pipeIdx + 1).trim();
+      const parsedQty = parseInt(qtyRaw, 10);
+      if (namePart && !isNaN(parsedQty) && parsedQty >= 0) {
+        return {
+          id: `prize_${Date.now()}_${idx}`,
+          name: namePart,
+          quantity: parsedQty,
+          enabled: true,
+        };
+      }
+    }
+    return {
+      id: `prize_${Date.now()}_${idx}`,
+      name: line,
+      quantity: null,
+      enabled: true,
+    };
+  });
+}
+
+export function formatPrizesToLines(prizes: PrizeItem[]): string {
+  return prizes
+    .map((p) => (p.quantity !== null ? `${p.name} | ${p.quantity}` : p.name))
+    .join('\n');
+}
 
 export type QuestionSetKey = 'chung' | 'khoi6' | 'khoi7' | 'khoi8' | 'khoi9';
 
@@ -165,7 +221,10 @@ export function createDefaultQuestionSets(): Record<QuestionSetKey, string[]> {
   };
 }
 
-export function flattenQuestionSetsForCloud(state: QuestionBankState): string[] {
+export function flattenQuestionSetsForCloud(
+  state: QuestionBankState,
+  prizes?: PrizeItem[]
+): string[] {
   const lines: string[] = [];
   (Object.keys(QUESTION_SET_LABELS) as QuestionSetKey[]).forEach((key) => {
     const arr = state.sets[key] || [];
@@ -179,10 +238,24 @@ export function flattenQuestionSetsForCloud(state: QuestionBankState): string[] 
       }
     });
   });
+
+  if (Array.isArray(prizes)) {
+    prizes.forEach((p) => {
+      const cleanName = p.name.trim();
+      if (!cleanName) return;
+      const offTag = p.enabled ? '' : '[off] ';
+      const qtySuffix = p.quantity !== null ? ` | ${p.quantity}` : '';
+      lines.push(`[qua_thuong] ${offTag}${cleanName}${qtySuffix}`);
+    });
+  }
+
   return lines;
 }
 
-export function parseCloudQuestionsToSets(lines: string[]): Record<QuestionSetKey, string[]> {
+export function parseCloudQuestionsAndPrizes(lines: string[]): {
+  sets: Record<QuestionSetKey, string[]>;
+  prizes: PrizeItem[] | null;
+} {
   const sets: Record<QuestionSetKey, string[]> = {
     chung: [],
     khoi6: [],
@@ -190,9 +263,42 @@ export function parseCloudQuestionsToSets(lines: string[]): Record<QuestionSetKe
     khoi8: [],
     khoi9: [],
   };
-  lines.forEach((raw) => {
+  const parsedPrizes: PrizeItem[] = [];
+
+  lines.forEach((raw, idx) => {
     const trimmed = String(raw || '').trim();
     if (!trimmed) return;
+
+    const prizeMatch = trimmed.match(/^\[qua_thuong\]\s*(.+)$/i);
+    if (prizeMatch) {
+      let rest = prizeMatch[1].trim();
+      let enabled = true;
+      if (/^\[off\]\s*/i.test(rest)) {
+        enabled = false;
+        rest = rest.replace(/^\[off\]\s*/i, '').trim();
+      }
+      let quantity: number | null = null;
+      let name = rest;
+      const pipeIdx = rest.lastIndexOf('|');
+      if (pipeIdx !== -1) {
+        const namePart = rest.slice(0, pipeIdx).trim();
+        const qtyVal = parseInt(rest.slice(pipeIdx + 1).trim(), 10);
+        if (namePart && !isNaN(qtyVal) && qtyVal >= 0) {
+          name = namePart;
+          quantity = qtyVal;
+        }
+      }
+      if (name) {
+        parsedPrizes.push({
+          id: `cloud_prize_${idx}`,
+          name,
+          quantity,
+          enabled,
+        });
+      }
+      return;
+    }
+
     const match = trimmed.match(/^\[(chung|khoi6|khoi7|khoi8|khoi9)\]\s*(.+)$/i);
     if (match) {
       const key = match[1].toLowerCase() as QuestionSetKey;
@@ -201,6 +307,7 @@ export function parseCloudQuestionsToSets(lines: string[]): Record<QuestionSetKe
       sets.chung.push(trimmed);
     }
   });
+
   if (
     sets.chung.length === 0 &&
     sets.khoi6.length === 0 &&
@@ -210,7 +317,15 @@ export function parseCloudQuestionsToSets(lines: string[]): Record<QuestionSetKe
   ) {
     sets.chung = [...DEFAULT_QUESTIONS];
   }
-  return sets;
+
+  return {
+    sets,
+    prizes: parsedPrizes.length > 0 ? parsedPrizes : null,
+  };
+}
+
+export function parseCloudQuestionsToSets(lines: string[]): Record<QuestionSetKey, string[]> {
+  return parseCloudQuestionsAndPrizes(lines).sets;
 }
 
 export function createDefaultScoreGroups(count: number = 8): GroupScore[] {
@@ -424,5 +539,35 @@ export const classroomStateStorage = {
 
   saveQuestionBank(state: QuestionBankState): void {
     writeJsonMap(QUESTION_BANK_KEY, state);
+  },
+
+  // 6. Custom Teacher Prize List & Winner History
+  getPrizeList(): PrizeItem[] {
+    const saved = readJsonMap<PrizeItem[] | null>(PRIZE_LIST_KEY, null);
+    if (!Array.isArray(saved) || saved.length === 0) {
+      return [...DEFAULT_PRIZES];
+    }
+    return saved.map((item, idx) => ({
+      id: item.id || `p_${idx}`,
+      name: String(item.name || '').trim(),
+      quantity:
+        typeof item.quantity === 'number' && Number.isFinite(item.quantity)
+          ? Math.max(0, Math.round(item.quantity))
+          : null,
+      enabled: item.enabled !== false,
+    })).filter((p) => p.name.length > 0);
+  },
+
+  savePrizeList(prizes: PrizeItem[]): void {
+    writeJsonMap(PRIZE_LIST_KEY, prizes);
+  },
+
+  getPrizeHistory(): PrizeHistoryEntry[] {
+    const saved = readJsonMap<PrizeHistoryEntry[]>(PRIZE_HISTORY_KEY, []);
+    return Array.isArray(saved) ? saved : [];
+  },
+
+  savePrizeHistory(entries: PrizeHistoryEntry[]): void {
+    writeJsonMap(PRIZE_HISTORY_KEY, entries.slice(0, 100));
   },
 };

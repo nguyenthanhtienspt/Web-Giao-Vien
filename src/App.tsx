@@ -20,6 +20,8 @@ import {
   TimerSnapshot,
   ClassMonthlyStudentScores,
   ClassMonthlyGradeDates,
+  PrizeItem,
+  PrizeHistoryEntry,
 } from './types';
 import { classStorage } from './services/classStorage';
 import {
@@ -41,6 +43,9 @@ const NoiseMeterModal = lazy(() =>
 );
 const GoogleSheetModal = lazy(() =>
   import('./components/GoogleSheetModal').then((m) => ({ default: m.GoogleSheetModal }))
+);
+const PrizeWheelTab = lazy(() =>
+  import('./components/PrizeWheelTab').then((m) => ({ default: m.PrizeWheelTab }))
 );
 
 interface StudentUndoSnapshot {
@@ -108,6 +113,13 @@ export default function App() {
   );
   const [studentScoreUndoStack, setStudentScoreUndoStack] = useState<StudentUndoSnapshot[]>([]);
 
+  // Custom Teacher Prize Wheel & Winner History states
+  const [prizes, setPrizes] = useState<PrizeItem[]>(() => classroomStateStorage.getPrizeList());
+  const [prizeHistory, setPrizeHistory] = useState<PrizeHistoryEntry[]>(() =>
+    classroomStateStorage.getPrizeHistory()
+  );
+  const [rewardTargetStudent, setRewardTargetStudent] = useState<string>('');
+
   // Timer snapshot & external commands for FloatingMiniTimer / Quick Question Timer
   const [timerSnapshot, setTimerSnapshot] = useState<TimerSnapshot>({
     timeLeft: 300,
@@ -136,6 +148,7 @@ export default function App() {
       setMonthlyScores(classroomStateStorage.getMonthlyScoresForClass(targetClass.id));
       setMonthlyGradeDates(classroomStateStorage.getMonthlyGradeDatesForClass(targetClass.id));
     }
+    setPrizes(classroomStateStorage.getPrizeList());
   };
 
   useEffect(() => {
@@ -392,6 +405,23 @@ export default function App() {
     showToast(`Đã bắt đầu đếm ngược ${seconds} giây!`);
   };
 
+  const handleUpdatePrizes = (nextPrizes: PrizeItem[]) => {
+    setPrizes(nextPrizes);
+    classroomStateStorage.savePrizeList(nextPrizes);
+    scheduleBackgroundSheetPush();
+  };
+
+  const handleUpdatePrizeHistory = (nextHistory: PrizeHistoryEntry[]) => {
+    setPrizeHistory(nextHistory);
+    classroomStateStorage.savePrizeHistory(nextHistory);
+  };
+
+  const handleOpenRewardSpinForStudent = (studentName: string) => {
+    setRewardTargetStudent(studentName);
+    setActiveTab('rewards');
+    showToast(`Mở vòng quay phần thưởng dành cho ${studentName}!`);
+  };
+
   const handleSaveToActiveClass = (students: string[]) => {
     if (!activeClass) return;
     const updated: SavedClass = {
@@ -439,6 +469,7 @@ export default function App() {
       if (e.key === '2') setActiveTab('groups');
       if (e.key === '3') setActiveTab('timer');
       if (e.key === '4') setActiveTab('scores');
+      if (e.key === '5') setActiveTab('rewards');
       if (e.key === 'F11') {
         e.preventDefault();
         toggleFullscreen();
@@ -510,6 +541,7 @@ export default function App() {
             onReplaceLastStudentScore={(stName, newGrade) =>
               handleReplaceLastStudentGrade(stName, newGrade, selectedMonth)
             }
+            onOpenRewardSpin={handleOpenRewardSpinForStudent}
             onStartQuickTimer={handleStartQuickTimer}
             onQuestionBankChanged={scheduleBackgroundSheetPush}
             onOpenClassManager={() => setIsClassManagerOpen(true)}
@@ -559,8 +591,36 @@ export default function App() {
             onResetMonthScores={handleResetMonthScores}
             canUndoStudentScore={studentScoreUndoStack.length > 0}
             onUndoStudentScore={handleUndoStudentMonthlyScore}
+            onOpenRewardSpin={handleOpenRewardSpinForStudent}
             onNotify={showToast}
           />
+        </div>
+
+        <div className={activeTab === 'rewards' ? 'flex-1 flex flex-col' : 'hidden'}>
+          <Suspense
+            fallback={
+              <div className="py-16 text-center text-sm font-bold text-slate-400">
+                Đang tải Sân khấu Quay Thưởng...
+              </div>
+            }
+          >
+            <PrizeWheelTab
+              isLightMode={isLightMode}
+              isActive={activeTab === 'rewards'}
+              activeClassName={activeClass?.name}
+              students={customList}
+              prizes={prizes}
+              onUpdatePrizes={handleUpdatePrizes}
+              prizeHistory={prizeHistory}
+              onUpdateHistory={handleUpdatePrizeHistory}
+              targetStudent={rewardTargetStudent}
+              onChangeTargetStudent={setRewardTargetStudent}
+              onAwardStudentGrade={(stName, grade) =>
+                handleAddStudentGrade(stName, grade, selectedMonth)
+              }
+              onNotify={showToast}
+            />
+          </Suspense>
         </div>
       </main>
 
@@ -646,7 +706,7 @@ export default function App() {
                     : 'bg-dark-elevated text-dark-ink border border-slate-700'
                 }`}
               >
-                1–4
+                1–5
               </kbd>{' '}
               chuyển thẻ ·{' '}
               <kbd

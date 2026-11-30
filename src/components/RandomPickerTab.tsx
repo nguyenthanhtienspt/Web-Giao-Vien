@@ -29,6 +29,7 @@ import {
   ChevronDown,
   ChevronUp,
   Target,
+  Gift,
 } from 'lucide-react';
 import { soundManager } from '../services/sound';
 import { SavedClass, GroupScore, GroupItem } from '../types';
@@ -77,6 +78,7 @@ interface RandomPickerTabProps {
   currentMonthStudentScores?: Record<string, number[]>;
   onQuickAwardStudentScore?: (studentName: string, grade: number) => void;
   onReplaceLastStudentScore?: (studentName: string, newGrade: number) => void;
+  onOpenRewardSpin?: (studentName: string) => void;
   onStartQuickTimer?: (seconds: number) => void;
   onQuestionBankChanged?: () => void;
   onOpenClassManager: () => void;
@@ -132,6 +134,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
   currentMonthStudentScores = {},
   onQuickAwardStudentScore,
   onReplaceLastStudentScore,
+  onOpenRewardSpin,
   onStartQuickTimer,
   onQuestionBankChanged,
   onOpenClassManager,
@@ -889,6 +892,21 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                     title="Bấm nếu muốn thêm 1 cột điểm thứ 2 cho học sinh này trong cùng lượt gọi"
                   >
                     + Cột mới
+                  </button>
+                )}
+
+                {onOpenRewardSpin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWinnerNotification(null);
+                      onOpenRewardSpin(stName);
+                    }}
+                    className="px-2.5 h-7 rounded-lg bg-tertiary hover:bg-amber-400 text-on-tertiary font-display font-black text-[11px] flex items-center gap-1 shadow-xs cursor-pointer"
+                    title={`Thưởng 1 lượt Quay Quà May Mắn cho ${stName}`}
+                  >
+                    <Gift className="w-3.5 h-3.5" />
+                    <span>Quay quà</span>
                   </button>
                 )}
               </div>
