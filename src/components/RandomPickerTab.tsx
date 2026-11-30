@@ -814,7 +814,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                         : 'bg-amber-100 border-amber-300 text-amber-900'
                     }`}
                   >
-                    Đã có: {gList.join(', ')} · TB {stats.avg.toFixed(1)}
+                    Đã có: {gList.join(', ')} · Tổng {stats.sum}đ
                   </span>
                 ) : (
                   <span className={`italic ${useDark ? 'text-dark-muted' : 'text-light-muted'}`}>

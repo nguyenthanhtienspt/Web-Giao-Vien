@@ -143,7 +143,6 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
 }) => {
   const [scoreMode, setScoreMode] = useState<'students' | 'podium' | 'groups'>('students');
   const [rankingScope, setRankingScope] = useState<'inClass' | 'allClasses'>('inClass');
-  const [rankMetric, setRankMetric] = useState<'avg' | 'count'>('avg');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState<string>('');
   const [showCeremony, setShowCeremony] = useState<boolean>(false);
@@ -355,14 +354,10 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
     };
   });
 
+  // Rank strictly by TOTAL SCORE (Tổng điểm)
   const rankedStudents = [...studentRows]
     .filter((s) => s.count > 0)
-    .sort((a, b) => {
-      if (rankMetric === 'avg') {
-        return b.avg - a.avg || b.count - a.count || b.sum - a.sum || a.stt - b.stt;
-      }
-      return b.count - a.count || b.avg - a.avg || b.sum - a.sum || a.stt - b.stt;
-    });
+    .sort((a, b) => b.sum - a.sum || b.count - a.count || b.avg - a.avg || a.stt - b.stt);
 
   const getStudentRank = (studentName: string): number | null => {
     const idx = rankedStudents.findIndex((s) => s.name === studentName);
@@ -370,24 +365,19 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
     if (idx === 0) return 1;
     const prev = rankedStudents[idx - 1];
     const cur = rankedStudents[idx];
-    const isTie =
-      rankMetric === 'avg'
-        ? prev.avg === cur.avg && prev.count === cur.count
-        : prev.count === cur.count && prev.avg === cur.avg;
-    if (isTie) {
+    if (prev.sum === cur.sum) {
       return getStudentRank(prev.name);
     }
     return idx + 1;
   };
 
-  const topStudents = rankedStudents.filter((s) => getStudentRank(s.name) === 1);
   const improvedStudents = studentRows.filter((s) => s.badge === 'improved');
 
   // Class-level summary stats for active class
   const allActiveClassGrades = studentRows.flatMap((s) => s.grades);
   const activeClassStats = calcGradeStats(allActiveClassGrades);
 
-  // Cross-class leaderboard for the selected month ("Đua Top 12 lớp")
+  // Cross-class leaderboard for the selected month ("Đua Top 12 lớp" by Tổng điểm)
   const classLeaderboard = savedClasses
     .map((cls) => {
       const mScores =
@@ -409,10 +399,13 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
     })
     .sort(
       (a, b) =>
-        b.avgGrade - a.avgGrade ||
+        b.totalPts - a.totalPts ||
         b.gradeCount - a.gradeCount ||
         a.name.localeCompare(b.name, 'vi', { numeric: true })
     );
+
+  const maxClassTotalPts =
+    classLeaderboard.length > 0 ? Math.max(1, ...classLeaderboard.map((c) => c.totalPts)) : 1;
 
   // Parse smart search query: supports plain search ("An" or "12") AND command ("An 9" or "12 8.5")
   const parseQuickCommand = (raw: string): { filterPart: string; gradePart: number | null } => {
@@ -505,9 +498,10 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
     const summaryHeader = [
       'STT',
       'Họ và tên học sinh',
-      ...allMonthsSorted.map((m) => `${formatMonthLabel(m)} (Điểm / ĐTB)`),
+      ...allMonthsSorted.map((m) => `${formatMonthLabel(m)} (Điểm / Tổng)`),
       'Tổng số cột điểm',
-      'ĐTB chung cả năm',
+      'Tổng điểm cả năm',
+      'ĐTB tham khảo',
     ];
     const summaryData = students.map((name, idx) => {
       const yearGrades: number[] = [];
@@ -516,7 +510,7 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
         yearGrades.push(...gList);
         if (gList.length === 0) return '';
         const st = calcGradeStats(gList);
-        return `${gList.map(formatGradeValue).join(', ')} (TB: ${st.avg})`;
+        return `${gList.map(formatGradeValue).join(', ')} (Tổng: ${formatGradeValue(st.sum)}đ)`;
       });
       const yearStats = calcGradeStats(yearGrades);
       return [
@@ -524,6 +518,7 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
         name,
         ...perMonthCells,
         yearStats.count,
+        yearStats.count > 0 ? yearStats.sum : 0,
         yearStats.count > 0 ? yearStats.avg : '',
       ];
     });
@@ -531,9 +526,10 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
     wsSummary['!cols'] = [
       { wch: 7 },
       { wch: 28 },
-      ...allMonthsSorted.map(() => ({ wch: 24 })),
+      ...allMonthsSorted.map(() => ({ wch: 26 })),
       { wch: 16 },
       { wch: 16 },
+      { wch: 15 },
     ];
     XLSX.utils.book_append_sheet(wb, wsSummary, 'Tong_Hop_Nam');
 
@@ -580,7 +576,7 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
     ctx.fillStyle = '#e2e8f0';
     ctx.font = '700 24px Plus Jakarta Sans, sans-serif';
     ctx.fillText(
-      `${formatMonthLabel(selectedMonth).toUpperCase()}  ·  ĐTB chung cả lớp: ${activeClassStats.avg.toFixed(1)} (${activeClassStats.count} lượt điểm)`,
+      `${formatMonthLabel(selectedMonth).toUpperCase()}  ·  Tổng điểm cả lớp: ${formatGradeValue(activeClassStats.sum)}đ (${activeClassStats.count} lượt điểm)`,
       700,
       138
     );
@@ -616,7 +612,7 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
 
       ctx.fillStyle = '#34d399';
       ctx.font = '900 34px Lexend, sans-serif';
-      ctx.fillText(`ĐTB: ${slot.item.avg.toFixed(1)}`, slot.x + slot.w / 2, slot.y + 142);
+      ctx.fillText(`TỔNG: ${formatGradeValue(slot.item.sum)}đ`, slot.x + slot.w / 2, slot.y + 142);
 
       ctx.fillStyle = '#94a3b8';
       ctx.font = '600 17px Plus Jakarta Sans, sans-serif';
@@ -658,7 +654,7 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
         ctx.fillStyle = '#34d399';
         ctx.font = '800 21px Lexend, sans-serif';
         ctx.textAlign = 'right';
-        ctx.fillText(`TB ${st.avg.toFixed(1)} (${st.count} cột)`, rx + 568, ry + 36);
+        ctx.fillText(`${formatGradeValue(st.sum)}đ (${st.count} cột)`, rx + 568, ry + 36);
         ctx.textAlign = 'left';
       });
     }
@@ -1048,8 +1044,8 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                     <h3 className="text-xl sm:text-2xl font-black font-display">
                       {rankedStudents[1].name}
                     </h3>
-                    <span className="px-3.5 py-1 rounded-xl bg-emerald-500/20 text-emerald-500 font-display font-black text-lg">
-                      ĐTB {rankedStudents[1].avg.toFixed(1)}
+                    <span className="px-3.5 py-1 rounded-xl bg-emerald-500/20 text-emerald-500 font-display font-black text-lg tabular-nums">
+                      Tổng {formatGradeValue(rankedStudents[1].sum)}đ
                     </span>
                     <span className="text-xs text-slate-400">
                       Điểm: {rankedStudents[1].grades.map(formatGradeValue).join(', ')} ({rankedStudents[1].count} cột)
@@ -1075,8 +1071,8 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                     <h3 className="text-2xl sm:text-3xl font-black font-display">
                       {rankedStudents[0].name}
                     </h3>
-                    <span className="px-4 py-1.5 rounded-2xl bg-amber-400 text-slate-950 font-display font-black text-xl sm:text-2xl shadow">
-                      ĐTB {rankedStudents[0].avg.toFixed(1)}
+                    <span className="px-4 py-1.5 rounded-2xl bg-amber-400 text-slate-950 font-display font-black text-xl sm:text-2xl shadow tabular-nums">
+                      Tổng {formatGradeValue(rankedStudents[0].sum)}đ
                     </span>
                     <span className="text-xs text-slate-400 font-semibold">
                       Điểm: {rankedStudents[0].grades.map(formatGradeValue).join(', ')} ({rankedStudents[0].count} cột)
@@ -1098,8 +1094,8 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                     <h3 className="text-xl sm:text-2xl font-black font-display">
                       {rankedStudents[2].name}
                     </h3>
-                    <span className="px-3.5 py-1 rounded-xl bg-emerald-500/20 text-emerald-500 font-display font-black text-lg">
-                      ĐTB {rankedStudents[2].avg.toFixed(1)}
+                    <span className="px-3.5 py-1 rounded-xl bg-emerald-500/20 text-emerald-500 font-display font-black text-lg tabular-nums">
+                      Tổng {formatGradeValue(rankedStudents[2].sum)}đ
                     </span>
                     <span className="text-xs text-slate-400">
                       Điểm: {rankedStudents[2].grades.map(formatGradeValue).join(', ')} ({rankedStudents[2].count} cột)
@@ -1163,8 +1159,8 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                             </span>
                           </div>
                         </div>
-                        <span className="font-display font-black text-emerald-500 shrink-0">
-                          TB {st.avg.toFixed(1)}
+                        <span className="font-display font-black text-emerald-500 shrink-0 tabular-nums">
+                          {formatGradeValue(st.sum)}đ
                         </span>
                       </div>
                     );
@@ -1242,47 +1238,19 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
             {rankingScope === 'inClass' && (
               <div className="flex items-center justify-between text-[11px] px-1">
                 <span className={`font-semibold ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
-                  Đã chấm:{' '}
+                  Tổng điểm lớp:{' '}
                   <strong className={isLightMode ? 'text-secondary font-black' : 'text-emerald-400 font-black'}>
-                    {activeClassStats.count}
-                  </strong>{' '}
-                  cột
-                  {activeClassStats.count > 0 && ` · ĐTB lớp: ${activeClassStats.avg.toFixed(1)}`}
+                    {formatGradeValue(activeClassStats.sum)}đ
+                  </strong>
+                  {activeClassStats.count > 0 && ` (${activeClassStats.count} lượt chấm)`}
                 </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setRankMetric('avg')}
-                    className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${
-                      rankMetric === 'avg'
-                        ? isLightMode
-                          ? 'bg-emerald-100 text-secondary'
-                          : 'bg-emerald-500/20 text-emerald-400'
-                        : isLightMode
-                          ? 'text-light-muted hover:text-light-ink'
-                          : 'text-dark-muted hover:text-dark-ink'
-                    }`}
-                    title="Xếp hạng theo Điểm trung bình cao nhất"
-                  >
-                    ĐTB
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRankMetric('count')}
-                    className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${
-                      rankMetric === 'count'
-                        ? isLightMode
-                          ? 'bg-emerald-100 text-secondary'
-                          : 'bg-emerald-500/20 text-emerald-400'
-                        : isLightMode
-                          ? 'text-light-muted hover:text-light-ink'
-                          : 'text-dark-muted hover:text-dark-ink'
-                    }`}
-                    title="Xếp hạng theo mức độ Tích cực phát biểu (nhiều cột điểm nhất)"
-                  >
-                    Tích cực
-                  </button>
-                </div>
+                <span
+                  className={`px-2 py-0.5 rounded font-bold ${
+                    isLightMode ? 'bg-emerald-100 text-secondary' : 'bg-emerald-500/20 text-emerald-400'
+                  }`}
+                >
+                  Xếp theo Tổng điểm
+                </span>
               </div>
             )}
 
@@ -1327,20 +1295,24 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                               <span title="Tiến bộ vượt bậc">🚀</span>
                             )}
                           </div>
-                          <span className="text-[10px] text-slate-400 font-normal pl-7 truncate">
-                            Điểm: {st.grades.map(formatGradeValue).join(', ')} ({st.count} cột)
+                          <span className={`text-[10px] font-normal pl-7 truncate ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
+                            Điểm: {st.grades.map(formatGradeValue).join(' + ')} ({st.count} cột)
                           </span>
                         </div>
 
                         <div className="text-right shrink-0">
                           <span
                             className={`font-display font-black tabular-nums block ${
-                              rank === 1 ? 'text-amber-500 text-base' : 'text-emerald-500'
+                              rank === 1
+                                ? isLightMode
+                                  ? 'text-amber-600 text-base'
+                                  : 'text-amber-400 text-base'
+                                : isLightMode
+                                  ? 'text-secondary'
+                                  : 'text-emerald-400'
                             }`}
                           >
-                            {rankMetric === 'avg'
-                              ? `TB ${st.avg.toFixed(1)}`
-                              : `${st.count} cột`}
+                            {formatGradeValue(st.sum)}đ
                           </span>
                         </div>
                       </div>
@@ -1349,11 +1321,14 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                 </div>
               )
             ) : (
-              /* Ranking Across 12 Classes with Visual Progress Bar */
+              /* Ranking Across 12 Classes by Total Score */
               <div className="flex flex-col gap-1.5 max-h-[62vh] overflow-y-auto pr-1">
                 {classLeaderboard.map((cls, idx) => {
                   const isCurrent = cls.name === activeClassName;
-                  const pct = Math.min(100, Math.round((cls.avgGrade / 10) * 100));
+                  const pct =
+                    cls.totalPts > 0
+                      ? Math.max(6, Math.min(100, Math.round((cls.totalPts / maxClassTotalPts) * 100)))
+                      : 0;
                   return (
                     <div
                       key={cls.id}
@@ -1370,27 +1345,27 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="w-6 text-center shrink-0 font-display font-black">
-                            {idx === 0 && cls.gradeCount > 0
+                            {idx === 0 && cls.totalPts > 0
                               ? '🥇'
-                              : idx === 1 && cls.gradeCount > 0
+                              : idx === 1 && cls.totalPts > 0
                                 ? '🥈'
-                                : idx === 2 && cls.gradeCount > 0
+                                : idx === 2 && cls.totalPts > 0
                                   ? '🥉'
                                   : `#${idx + 1}`}
                           </span>
                           <span className="truncate">{cls.name}</span>
-                          <span className="text-[11px] text-slate-400 font-normal">
+                          <span className={`text-[11px] font-normal ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
                             ({cls.gradeCount} cột)
                           </span>
                         </div>
-                        <span className="font-display font-black tabular-nums text-emerald-500 shrink-0">
-                          {cls.gradeCount > 0 ? `TB ${cls.avgGrade.toFixed(1)}` : '—'}
+                        <span className={`font-display font-black tabular-nums shrink-0 ${isLightMode ? 'text-secondary' : 'text-emerald-400'}`}>
+                          {cls.totalPts > 0 ? `${formatGradeValue(cls.totalPts)}đ` : '0đ'}
                         </span>
                       </div>
-                      {cls.gradeCount > 0 && (
+                      {cls.totalPts > 0 && (
                         <div className="w-full h-1.5 rounded-full bg-slate-500/20 overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500"
+                            className="h-full rounded-full bg-gradient-to-r from-primary to-emerald-500"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -1506,20 +1481,24 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                                   ? 'bg-slate-100 text-slate-700'
                                   : 'bg-slate-800/90 text-slate-300'
                               }`}
-                              title={`Đã có ${st.count} con điểm · Tổng: ${st.sum} · Điểm trung bình: ${st.avg.toFixed(1)}`}
+                              title={`Đã có ${st.count} cột điểm · Tổng điểm: ${formatGradeValue(st.sum)}đ · ĐTB: ${st.avg.toFixed(1)}`}
                             >
-                              <span className="text-slate-400">{st.count} cột</span>
+                              <span className={isLightMode ? 'text-light-muted' : 'text-dark-muted'}>
+                                {st.count} cột
+                              </span>
                               <span>·</span>
                               <span
                                 className={`font-display font-black ${
-                                  st.avg >= 8
-                                    ? 'text-emerald-500'
-                                    : st.avg >= 6.5
-                                      ? 'text-indigo-400'
-                                      : 'text-amber-500'
+                                  rank === 1
+                                    ? isLightMode
+                                      ? 'text-amber-600'
+                                      : 'text-amber-400'
+                                    : isLightMode
+                                      ? 'text-secondary'
+                                      : 'text-emerald-400'
                                 }`}
                               >
-                                TB {st.avg.toFixed(1)}
+                                Tổng {formatGradeValue(st.sum)}đ
                               </span>
                             </div>
                           )}
