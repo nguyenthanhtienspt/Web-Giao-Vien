@@ -160,8 +160,12 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
 
   // Monthly Leaderboard -> Confirm Reward Spins Modal state
   const [isSpinModalOpen, setIsSpinModalOpen] = useState<boolean>(false);
-  const [spinRuleMode, setSpinRuleMode] = useState<'top3' | 'top5' | 'byPoints'>('top3');
+  const [spinRuleMode, setSpinRuleMode] = useState<
+    'hybrid' | 'top10' | 'percentile' | 'top5' | 'byPoints'
+  >('hybrid');
   const [pointsThreshold, setPointsThreshold] = useState<number>(20);
+  const [bonusForImproved, setBonusForImproved] = useState<boolean>(true);
+  const [maxSpinsPerStudent, setMaxSpinsPerStudent] = useState<number>(5);
   const [draftSpins, setDraftSpins] = useState<Record<string, number>>({});
 
   const [celebrationBanner, setCelebrationBanner] = useState<{
@@ -426,30 +430,110 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
     0
   );
 
-  // Build spin map from a preset rule based on Monthly Leaderboard
-  const buildSpinsFromRule = (
-    mode: 'top3' | 'top5' | 'byPoints',
-    threshold = pointsThreshold
-  ): Record<string, number> => {
-    const next: Record<string, number> = {};
+  // Build spin map + transparent explanation per student from fair allocation rules
+  const computeSpinFormula = (
+    mode: 'hybrid' | 'top10' | 'percentile' | 'top5' | 'byPoints',
+    threshold = pointsThreshold,
+    includeImproved = bonusForImproved,
+    maxCap = maxSpinsPerStudent
+  ): { spinsMap: Record<string, number>; reasonsMap: Record<string, string> } => {
+    const spinsMap: Record<string, number> = {};
+    const reasonsMap: Record<string, string> = {};
+    const totalRanked = rankedStudents.length;
+    const goldCutoff = Math.max(1, Math.ceil(totalRanked * 0.05));
+    const silverCutoff = Math.max(goldCutoff + 1, Math.ceil(totalRanked * 0.2));
+    const bronzeCutoff = Math.max(silverCutoff + 1, Math.ceil(totalRanked * 0.4));
+    const safeThreshold = Math.max(1, threshold);
+
     rankedStudents.forEach((st) => {
       const r = getStudentRank(st.name) || 999;
-      if (mode === 'top3') {
-        if (r === 1) next[st.name] = 3;
-        else if (r === 2) next[st.name] = 2;
-        else if (r === 3) next[st.name] = 1;
+      let raw = 0;
+      const parts: string[] = [];
+
+      if (mode === 'hybrid') {
+        const effort = Math.floor(st.sum / safeThreshold);
+        if (effort > 0) {
+          raw += effort;
+          parts.push(`+${effort} (mốc ${effort * safeThreshold}đ)`);
+        }
+        if (r === 1) {
+          raw += 2;
+          parts.push('+2 (🥇 Hạng 1)');
+        } else if (r === 2 || r === 3) {
+          raw += 1;
+          parts.push(`+1 (${r === 2 ? '🥈 Hạng 2' : '🥉 Hạng 3'})`);
+        }
+      } else if (mode === 'top10') {
+        if (r === 1) {
+          raw += 4;
+          parts.push('+4 (🥇 Hạng 1)');
+        } else if (r <= 3) {
+          raw += 3;
+          parts.push(`+3 (Hạng ${r})`);
+        } else if (r <= 6) {
+          raw += 2;
+          parts.push(`+2 (Hạng ${r})`);
+        } else if (r <= 10) {
+          raw += 1;
+          parts.push(`+1 (Hạng ${r})`);
+        }
+      } else if (mode === 'percentile') {
+        if (r <= goldCutoff) {
+          raw += 3;
+          parts.push('+3 (Top 5% Vàng)');
+        } else if (r <= silverCutoff) {
+          raw += 2;
+          parts.push('+2 (Top 20% Bạc)');
+        } else if (r <= bronzeCutoff) {
+          raw += 1;
+          parts.push('+1 (Top 40% Đồng)');
+        }
       } else if (mode === 'top5') {
-        if (r === 1) next[st.name] = 3;
-        else if (r === 2) next[st.name] = 2;
-        else if (r <= 5) next[st.name] = 1;
+        if (r === 1) {
+          raw += 3;
+          parts.push('+3 (🥇 Hạng 1)');
+        } else if (r === 2) {
+          raw += 2;
+          parts.push('+2 (🥈 Hạng 2)');
+        } else if (r <= 5) {
+          raw += 1;
+          parts.push(`+1 (Hạng ${r})`);
+        }
       } else if (mode === 'byPoints') {
-        const safeThreshold = Math.max(1, threshold);
-        const earned = Math.floor(st.sum / safeThreshold);
-        if (earned > 0) next[st.name] = earned;
+        const effort = Math.floor(st.sum / safeThreshold);
+        if (effort > 0) {
+          raw += effort;
+          parts.push(`+${effort} (mốc ${effort * safeThreshold}đ)`);
+        }
+      }
+
+      if (includeImproved && st.badge === 'improved') {
+        raw += 1;
+        parts.push('+1 (🚀 Tiến bộ)');
+      }
+
+      const finalSpins = maxCap > 0 ? Math.min(maxCap, raw) : raw;
+      if (maxCap > 0 && raw > maxCap) {
+        parts.push(`trần ${maxCap} lượt`);
+      }
+
+      if (finalSpins > 0) {
+        spinsMap[st.name] = finalSpins;
+      }
+      if (parts.length > 0) {
+        reasonsMap[st.name] = parts.join(' · ');
       }
     });
-    return next;
+
+    return { spinsMap, reasonsMap };
   };
+
+  const activeFormulaPreview = computeSpinFormula(
+    spinRuleMode,
+    pointsThreshold,
+    bonusForImproved,
+    maxSpinsPerStudent
+  );
 
   const openSpinAllocationModal = () => {
     if (rankedStudents.length === 0) {
@@ -459,16 +543,30 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
     if (totalConfirmedSpins > 0) {
       setDraftSpins({ ...currentMonthSpins });
     } else {
-      setSpinRuleMode('top3');
-      setDraftSpins(buildSpinsFromRule('top3', pointsThreshold));
+      const topSum = rankedStudents[0]?.sum || 0;
+      const autoThreshold = topSum >= 50 ? 25 : topSum >= 20 ? 20 : 10;
+      setSpinRuleMode('hybrid');
+      setPointsThreshold(autoThreshold);
+      setBonusForImproved(true);
+      setMaxSpinsPerStudent(5);
+      const { spinsMap } = computeSpinFormula('hybrid', autoThreshold, true, 5);
+      setDraftSpins(spinsMap);
     }
     setIsSpinModalOpen(true);
   };
 
-  const applySpinPresetRule = (mode: 'top3' | 'top5' | 'byPoints', threshold = pointsThreshold) => {
+  const applySpinPresetRule = (
+    mode: 'hybrid' | 'top10' | 'percentile' | 'top5' | 'byPoints',
+    threshold = pointsThreshold,
+    includeImproved = bonusForImproved,
+    maxCap = maxSpinsPerStudent
+  ) => {
     setSpinRuleMode(mode);
     setPointsThreshold(threshold);
-    setDraftSpins(buildSpinsFromRule(mode, threshold));
+    setBonusForImproved(includeImproved);
+    setMaxSpinsPerStudent(maxCap);
+    const { spinsMap } = computeSpinFormula(mode, threshold, includeImproved, maxCap);
+    setDraftSpins(spinsMap);
   };
 
   const adjustDraftStudentSpin = (studentName: string, delta: number) => {
@@ -1999,20 +2097,20 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
       {isSpinModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
           <div
-            className={`w-full max-w-2xl rounded-[26px] border-4 border-tertiary overflow-hidden shadow-2xl flex flex-col max-h-[90vh] motion-spotlight ${
+            className={`w-full max-w-3xl rounded-[26px] border-4 border-tertiary overflow-hidden shadow-2xl flex flex-col max-h-[92vh] motion-spotlight ${
               isLightMode ? 'bg-light-surface text-light-ink' : 'bg-dark-surface text-dark-ink'
             }`}
           >
             {/* Header */}
-            <div className="p-5 bg-tertiary text-on-tertiary flex items-center justify-between shrink-0">
+            <div className="p-4 sm:p-5 bg-tertiary text-on-tertiary flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
-                <Gift className="w-7 h-7" />
+                <Gift className="w-7 h-7 shrink-0" />
                 <div>
-                  <h3 className="text-lg sm:text-xl font-display font-black uppercase">
+                  <h3 className="text-base sm:text-xl font-display font-black uppercase">
                     XÁC NHẬN SỐ LẦN QUAY THƯỞNG · {formatMonthLabel(selectedMonth).toUpperCase()}
                   </h3>
                   <p className="text-xs font-bold opacity-85">
-                    Dựa trên Bảng xếp hạng Tổng điểm của {activeClassName || 'lớp hiện tại'} · Có thể cộng/trừ từng em trước khi xác nhận
+                    Bảng xếp hạng Tổng điểm lớp {activeClassName || 'hiện tại'} · Đồng điểm nhận ngang lượt · Có thể chỉnh tay từng em
                   </p>
                 </div>
               </div>
@@ -2026,25 +2124,78 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
             </div>
 
             {/* Body */}
-            <div className="p-5 overflow-y-auto flex-1 flex flex-col gap-4">
-              {/* Quick Preset Rules */}
-              <div className="flex flex-col gap-2">
-                <span className={`text-xs font-bold uppercase tracking-wider ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
-                  Chọn nhanh quy tắc cấp lượt quay:
-                </span>
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => applySpinPresetRule('top3')}
-                    className={`px-3 py-1.5 rounded-xl font-display font-black cursor-pointer border ${
-                      spinRuleMode === 'top3'
-                        ? 'bg-primary text-on-primary border-primary shadow-xs'
-                        : isLightMode
-                          ? 'bg-light-canvas border-slate-300 text-light-ink hover:bg-slate-200/70'
-                          : 'bg-dark-canvas border-slate-700 text-dark-ink hover:bg-dark-elevated'
+            <div className="p-4 sm:p-5 overflow-y-auto flex-1 flex flex-col gap-3.5">
+              {/* Fair Formula Selector */}
+              <div
+                className={`p-3.5 rounded-2xl border flex flex-col gap-2.5 ${
+                  isLightMode
+                    ? 'bg-light-canvas/90 border-slate-200'
+                    : 'bg-dark-canvas/70 border-slate-800'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span
+                    className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${
+                      isLightMode ? 'text-light-ink' : 'text-amber-300'
                     }`}
                   >
-                    🏆 Top 3 (🥇3 · 🥈2 · 🥉1 lượt)
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>1. Chọn công thức phân bổ công bằng:</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDraftSpins({})}
+                    className="px-2.5 py-1 rounded-lg text-xs text-rose-500 hover:bg-rose-500/10 font-bold cursor-pointer"
+                  >
+                    Đặt về 0 hết
+                  </button>
+                </div>
+
+                {/* 5 Formula Mode Chips */}
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => applySpinPresetRule('hybrid')}
+                    className={`px-3 py-1.5 rounded-xl font-display font-black cursor-pointer border ${
+                      spinRuleMode === 'hybrid'
+                        ? 'bg-secondary text-on-secondary border-emerald-600 shadow-xs'
+                        : isLightMode
+                          ? 'bg-white border-slate-300 text-light-ink hover:bg-slate-100'
+                          : 'bg-dark-surface border-slate-700 text-dark-ink hover:bg-dark-elevated'
+                    }`}
+                    title="Mỗi mốc điểm = 1 lượt, cộng thêm 🥇+2 · 🥈+1 · 🥉+1"
+                  >
+                    ⭐ Kết hợp (Mốc điểm + Top 1–3)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => applySpinPresetRule('top10')}
+                    className={`px-3 py-1.5 rounded-xl font-display font-black cursor-pointer border ${
+                      spinRuleMode === 'top10'
+                        ? 'bg-primary text-on-primary border-primary shadow-xs'
+                        : isLightMode
+                          ? 'bg-white border-slate-300 text-light-ink hover:bg-slate-100'
+                          : 'bg-dark-surface border-slate-700 text-dark-ink hover:bg-dark-elevated'
+                    }`}
+                    title="🥇4 · Hạng 2–3: 3 · Hạng 4–6: 2 · Hạng 7–10: 1 lượt"
+                  >
+                    🏅 Bậc thang Top 10 (4–3–2–1)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => applySpinPresetRule('percentile')}
+                    className={`px-3 py-1.5 rounded-xl font-display font-black cursor-pointer border ${
+                      spinRuleMode === 'percentile'
+                        ? 'bg-primary text-on-primary border-primary shadow-xs'
+                        : isLightMode
+                          ? 'bg-white border-slate-300 text-light-ink hover:bg-slate-100'
+                          : 'bg-dark-surface border-slate-700 text-dark-ink hover:bg-dark-elevated'
+                    }`}
+                    title="Top 5% nhận 3 lượt · Top 20% nhận 2 lượt · Top 40% nhận 1 lượt"
+                  >
+                    📊 Theo % lớp (Top 40%)
                   </button>
 
                   <button
@@ -2054,69 +2205,140 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                       spinRuleMode === 'top5'
                         ? 'bg-primary text-on-primary border-primary shadow-xs'
                         : isLightMode
-                          ? 'bg-light-canvas border-slate-300 text-light-ink hover:bg-slate-200/70'
-                          : 'bg-dark-canvas border-slate-700 text-dark-ink hover:bg-dark-elevated'
+                          ? 'bg-white border-slate-300 text-light-ink hover:bg-slate-100'
+                          : 'bg-dark-surface border-slate-700 text-dark-ink hover:bg-dark-elevated'
                     }`}
+                    title="Gọn nhanh 3–4 phút: 🥇3 · 🥈2 · Hạng 3–5: 1 lượt"
                   >
-                    🌟 Top 5 (🥇3 · 🥈2 · Hạng 3–5: 1 lượt)
+                    🌟 Gọn nhanh Top 5
                   </button>
-
-                  <div
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border ${
-                      spinRuleMode === 'byPoints'
-                        ? 'bg-secondary text-on-secondary border-emerald-600'
-                        : isLightMode
-                          ? 'bg-light-canvas border-slate-300 text-light-ink'
-                          : 'bg-dark-canvas border-slate-700 text-dark-ink'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => applySpinPresetRule('byPoints', pointsThreshold)}
-                      className="font-display font-black cursor-pointer"
-                    >
-                      ⚡ Theo mốc điểm:
-                    </button>
-                    <select
-                      value={pointsThreshold}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        applySpinPresetRule('byPoints', val);
-                      }}
-                      className={`px-1.5 py-0.5 rounded font-black text-xs outline-none cursor-pointer ${
-                        isLightMode ? 'bg-white text-light-ink' : 'bg-dark-surface text-amber-300'
-                      }`}
-                    >
-                      {[10, 15, 20, 25, 30, 40, 50].map((m) => (
-                        <option key={m} value={m}>
-                          Mỗi {m}đ = 1 lượt
-                        </option>
-                      ))}
-                    </select>
-                  </div>
 
                   <button
                     type="button"
-                    onClick={() => setDraftSpins({})}
-                    className="px-2.5 py-1.5 rounded-xl text-rose-500 hover:bg-rose-500/10 font-bold cursor-pointer ml-auto"
+                    onClick={() => applySpinPresetRule('byPoints')}
+                    className={`px-3 py-1.5 rounded-xl font-display font-black cursor-pointer border ${
+                      spinRuleMode === 'byPoints'
+                        ? 'bg-primary text-on-primary border-primary shadow-xs'
+                        : isLightMode
+                          ? 'bg-white border-slate-300 text-light-ink hover:bg-slate-100'
+                          : 'bg-dark-surface border-slate-700 text-dark-ink hover:bg-dark-elevated'
+                    }`}
+                    title="Tính thuần theo Tổng điểm tích lũy trong tháng"
                   >
-                    Đặt về 0 hết
+                    ⚡ Thuần mốc điểm
                   </button>
                 </div>
+
+                {/* Fine-tuning Parameters Bar (Threshold, Progressive Bonus, Max Cap) */}
+                <div
+                  className={`pt-2 border-t flex flex-wrap items-center gap-x-4 gap-y-2 text-xs ${
+                    isLightMode ? 'border-slate-200/90' : 'border-slate-800'
+                  }`}
+                >
+                  {(spinRuleMode === 'hybrid' || spinRuleMode === 'byPoints') && (
+                    <label className="flex items-center gap-1.5 font-bold">
+                      <span>Mốc đổi vé:</span>
+                      <select
+                        value={pointsThreshold}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          applySpinPresetRule(spinRuleMode, val, bonusForImproved, maxSpinsPerStudent);
+                        }}
+                        className={`px-2 py-1 rounded-lg border font-display font-black text-xs outline-none cursor-pointer ${
+                          isLightMode
+                            ? 'bg-white border-slate-300 text-primary'
+                            : 'bg-dark-surface border-slate-700 text-amber-300'
+                        }`}
+                      >
+                        {[10, 15, 20, 25, 30, 40, 50].map((m) => (
+                          <option key={m} value={m}>
+                            Mỗi {m}đ = 1 lượt
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applySpinPresetRule(
+                        spinRuleMode,
+                        pointsThreshold,
+                        !bonusForImproved,
+                        maxSpinsPerStudent
+                      )
+                    }
+                    className={`px-2.5 py-1 rounded-lg border font-bold flex items-center gap-1.5 cursor-pointer ${
+                      bonusForImproved
+                        ? isLightMode
+                          ? 'bg-emerald-100 border-emerald-400 text-emerald-900'
+                          : 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                        : isLightMode
+                          ? 'bg-white border-slate-300 text-light-muted'
+                          : 'bg-dark-surface border-slate-700 text-dark-muted'
+                    }`}
+                    title="Cộng +1 lượt khích lệ cho học sinh có 3 cột điểm liên tiếp tăng dần trong tháng"
+                  >
+                    <span>{bonusForImproved ? '☑' : '☐'}</span>
+                    <span>🚀 +1 vé Tiến bộ ({improvedStudents.length} HS)</span>
+                  </button>
+
+                  <label className="flex items-center gap-1.5 font-bold ml-auto">
+                    <span>Trần tối đa/HS:</span>
+                    <select
+                      value={maxSpinsPerStudent}
+                      onChange={(e) => {
+                        const cap = Number(e.target.value);
+                        applySpinPresetRule(spinRuleMode, pointsThreshold, bonusForImproved, cap);
+                      }}
+                      className={`px-2 py-1 rounded-lg border font-display font-black text-xs outline-none cursor-pointer ${
+                        isLightMode
+                          ? 'bg-white border-slate-300 text-light-ink'
+                          : 'bg-dark-surface border-slate-700 text-dark-ink'
+                      }`}
+                    >
+                      {[3, 4, 5, 6, 8].map((c) => (
+                        <option key={c} value={c}>
+                          Tối đa {c} lượt
+                        </option>
+                      ))}
+                      <option value={0}>Không giới hạn</option>
+                    </select>
+                  </label>
+                </div>
+
+                {/* Formula plain-language explanation */}
+                <p className={`text-[11px] font-medium ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
+                  {spinRuleMode === 'hybrid' &&
+                    `💡 Công thức: ⌊Tổng điểm ÷ ${pointsThreshold}đ⌋ + Thưởng Top (🥇+2 · 🥈+1 · 🥉+1)${bonusForImproved ? ' + 🚀 Tiến bộ (+1)' : ''} — Vừa ghi nhận nỗ lực cá nhân, vừa tôn vinh dẫn đầu.`}
+                  {spinRuleMode === 'top10' &&
+                    `💡 Công thức: 🥇 Hạng 1 (4) · Hạng 2–3 (3) · Hạng 4–6 (2) · Hạng 7–10 (1)${bonusForImproved ? ' + 🚀 Tiến bộ (+1)' : ''} — Chênh đều 1 lượt mỗi bậc, kiểm soát gọn quỹ quà.`}
+                  {spinRuleMode === 'percentile' &&
+                    `💡 Công thức: Top 5% Vàng (3) · Top 20% Bạc (2) · Top 40% Đồng (1) trên ${rankedStudents.length} HS có điểm${bonusForImproved ? ' + 🚀 Tiến bộ (+1)' : ''} — Đồng đều giữa mọi lớp.`}
+                  {spinRuleMode === 'top5' &&
+                    `💡 Công thức: 🥇 Hạng 1 (3) · 🥈 Hạng 2 (2) · Hạng 3–5 (1)${bonusForImproved ? ' + 🚀 Tiến bộ (+1)' : ''} — Gọn nhẹ cho 3–4 phút cuối giờ.`}
+                  {spinRuleMode === 'byPoints' &&
+                    `💡 Công thức: Cứ đủ mỗi ${pointsThreshold}đ Tổng điểm đổi 1 lượt quay${bonusForImproved ? ' + 🚀 Tiến bộ (+1)' : ''} — Đua với chính mình, ai đạt chuẩn đều có quà.`}
+                </p>
               </div>
 
-              {/* Ranked Student List with +/- Spin Controls */}
-              <div className="flex flex-col gap-1.5 max-h-[46vh] overflow-y-auto pr-1">
+              {/* Ranked Student List with Formula Breakdown & +/- Spin Controls */}
+              <div className="flex flex-col gap-1.5 max-h-[42vh] overflow-y-auto pr-1">
                 {rankedStudents.map((st) => {
                   const rank = getStudentRank(st.name) || 1;
                   const spins = draftSpins[st.name] || 0;
+                  const formulaSpins = activeFormulaPreview.spinsMap[st.name] || 0;
+                  const reasonText = activeFormulaPreview.reasonsMap[st.name] || '';
+                  const isManualAdjusted = spins !== formulaSpins;
+
                   return (
                     <div
                       key={st.name}
                       className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs sm:text-sm ${
                         spins > 0
                           ? isLightMode
-                            ? 'bg-amber-50/80 border-amber-300'
+                            ? 'bg-amber-50/85 border-amber-300'
                             : 'bg-amber-500/10 border-amber-500/40'
                           : isLightMode
                             ? 'bg-white border-slate-200'
@@ -2128,10 +2350,58 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                           {rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`}
                         </span>
                         <div className="min-w-0">
-                          <span className="font-bold truncate block">{st.name}</span>
-                          <span className={`text-[11px] ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
-                            Tổng điểm tháng: <strong>{formatGradeValue(st.sum)}đ</strong> ({st.grades.map(formatGradeValue).join(' + ')})
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold truncate">{st.name}</span>
+                            {st.badge === 'improved' && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                                  isLightMode
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-emerald-500/20 text-emerald-300'
+                                }`}
+                              >
+                                🚀 Tiến bộ
+                              </span>
+                            )}
+                            {st.badge === 'streak' && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                                  isLightMode
+                                    ? 'bg-orange-100 text-orange-800'
+                                    : 'bg-orange-500/20 text-orange-300'
+                                }`}
+                              >
+                                🔥 Phong độ
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className={`text-[11px] flex flex-wrap items-center gap-x-2 ${
+                              isLightMode ? 'text-light-muted' : 'text-dark-muted'
+                            }`}
+                          >
+                            <span>
+                              Tổng: <strong>{formatGradeValue(st.sum)}đ</strong> ({st.grades.map(formatGradeValue).join(' + ')})
+                            </span>
+                            {reasonText && !isManualAdjusted && (
+                              <span
+                                className={`font-bold ${
+                                  isLightMode ? 'text-emerald-700' : 'text-emerald-400'
+                                }`}
+                              >
+                                · {reasonText}
+                              </span>
+                            )}
+                            {isManualAdjusted && (
+                              <span
+                                className={`font-bold ${
+                                  isLightMode ? 'text-indigo-700' : 'text-indigo-300'
+                                }`}
+                              >
+                                · Chỉnh tay ({formulaSpins} → {spins} lượt)
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
@@ -2177,17 +2447,32 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
 
             {/* Footer */}
             <div
-              className={`px-5 py-3.5 border-t flex flex-wrap items-center justify-between gap-3 shrink-0 ${
+              className={`px-4 sm:px-5 py-3.5 border-t flex flex-wrap items-center justify-between gap-3 shrink-0 ${
                 isLightMode ? 'bg-light-canvas border-slate-200' : 'bg-dark-canvas/60 border-slate-800'
               }`}
             >
-              <span className="text-xs font-bold">
-                Tổng cộng:{' '}
-                <strong className={isLightMode ? 'text-primary text-sm' : 'text-amber-300 text-sm'}>
-                  {draftTotalSpins} lượt quay
-                </strong>{' '}
-                cho <strong>{draftStudentCount}</strong> học sinh
-              </span>
+              <div className="flex flex-col gap-0.5 text-xs">
+                <span className="font-bold">
+                  Tổng cộng:{' '}
+                  <strong className={isLightMode ? 'text-primary text-sm' : 'text-amber-300 text-sm'}>
+                    {draftTotalSpins} lượt quay
+                  </strong>{' '}
+                  cho <strong>{draftStudentCount}</strong>/{rankedStudents.length} học sinh có điểm
+                </span>
+                <span className={`text-[11px] font-medium ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
+                  ⏱️ Thời lượng quay dự kiến:{' '}
+                  <strong>
+                    ~{Math.max(1, Math.ceil((draftTotalSpins * 20) / 60))} phút
+                  </strong>{' '}
+                  {draftTotalSpins === 0
+                    ? '(Chưa có lượt quay)'
+                    : draftTotalSpins <= 10
+                      ? '(Gọn nhanh cuối tiết)'
+                      : draftTotalSpins <= 20
+                        ? '(Vừa đẹp cho tiết tổng kết)'
+                        : '(Khá nhiều lượt — có thể tăng mốc điểm hoặc hạ trần nếu ít thời gian)'}
+                </span>
+              </div>
 
               <div className="flex items-center gap-2">
                 <button
