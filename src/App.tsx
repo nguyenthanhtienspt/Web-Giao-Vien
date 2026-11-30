@@ -451,13 +451,13 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col font-sans transition-colors duration-200 select-none ${
-        isLightMode ? 'bg-slate-100 text-slate-900' : 'bg-slate-950 text-slate-100'
+      className={`min-h-screen flex flex-col font-sans transition-colors duration-150 select-none ${
+        isLightMode ? 'bg-light-canvas text-light-ink' : 'bg-dark-canvas text-dark-ink'
       }`}
     >
       {/* Smooth Floating Toast */}
       {toastMessage && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-900 text-white border border-emerald-500/50 shadow-2xl flex items-center gap-2 text-xs sm:text-sm font-bold animate-in fade-in slide-in-from-bottom-4 duration-200 pointer-events-none">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-dark-surface text-dark-ink border border-emerald-400/50 shadow-2xl flex items-center gap-2 text-xs sm:text-sm font-bold motion-panel pointer-events-none">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>
@@ -628,35 +628,39 @@ export default function App() {
 
       {/* Quiet Projector Footer */}
       <footer
-        className={`py-2 px-6 border-t text-center text-xs transition-colors ${
+        className={`py-2.5 px-6 border-t text-center text-xs transition-colors duration-150 ${
           isLightMode
-            ? 'bg-white border-slate-200 text-slate-600'
-            : 'bg-slate-900/60 border-slate-800 text-slate-400'
+            ? 'bg-light-surface border-slate-200/90 text-light-muted'
+            : 'bg-dark-surface/80 border-slate-800/80 text-dark-muted'
         }`}
       >
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <span>Trợ lý Lớp học THCS · Dành cho giáo viên trình chiếu màn hình lớn</span>
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 font-medium">
+          <span>Trợ lý Lớp học THCS · Chuẩn hiển thị máy chiếu &amp; Tivi tương tác</span>
           <div className="flex items-center gap-4">
             <span>
               Phím tắt:{' '}
               <kbd
-                className={`px-1.5 py-0.5 rounded font-mono ${
-                  isLightMode ? 'bg-slate-200 text-slate-800' : 'bg-slate-800 text-slate-200'
+                className={`px-1.5 py-0.5 rounded font-mono font-bold ${
+                  isLightMode
+                    ? 'bg-light-elevated text-primary border border-indigo-200'
+                    : 'bg-dark-elevated text-dark-ink border border-slate-700'
                 }`}
               >
                 1–4
               </kbd>{' '}
               chuyển thẻ ·{' '}
               <kbd
-                className={`px-1.5 py-0.5 rounded font-mono ${
-                  isLightMode ? 'bg-slate-200 text-slate-800' : 'bg-slate-800 text-slate-200'
+                className={`px-1.5 py-0.5 rounded font-mono font-bold ${
+                  isLightMode
+                    ? 'bg-light-elevated text-primary border border-indigo-200'
+                    : 'bg-dark-elevated text-dark-ink border border-slate-700'
                 }`}
               >
                 Space / PageDown
               </kbd>{' '}
               Quay &amp; Bấm giờ
             </span>
-            <span>
+            <span className={sheetSyncStatus === 'synced' ? (isLightMode ? 'text-secondary font-bold' : 'text-emerald-400 font-bold') : ''}>
               {sheetSyncStatus === 'synced' ? '📊 Đã kết nối Google Sheet' : 'Lưu cục bộ trên thiết bị'}
             </span>
           </div>

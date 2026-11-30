@@ -54,21 +54,23 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header
-      className={`px-4 sm:px-6 py-2.5 border-b transition-colors ${
+      className={`sticky top-0 z-30 px-4 sm:px-6 py-2.5 border-b backdrop-blur-md transition-colors duration-150 ${
         isLightMode
-          ? 'bg-white border-slate-200 text-slate-900 shadow-xs'
-          : 'bg-slate-900/90 backdrop-blur border-slate-800 text-white'
+          ? 'bg-light-surface/95 border-slate-200/90 text-light-ink shadow-xs'
+          : 'bg-dark-surface/92 border-slate-800/80 text-dark-ink shadow-[inset_0_-1px_0_rgba(255,255,255,0.04)]'
       }`}
     >
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
         {/* Brand Zone */}
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-emerald-500 flex items-center justify-center text-white font-black text-lg shadow-md">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary to-secondary flex items-center justify-center text-white font-display font-black text-base shadow-sm ring-1 ring-white/20">
             TL
           </div>
-          <h1 className="text-lg sm:text-xl font-black tracking-tight font-display">
-            TRỢ LÝ LỚP HỌC
-          </h1>
+          <div>
+            <h1 className="text-lg sm:text-xl font-black tracking-tight font-display leading-none">
+              TRỢ LÝ LỚP HỌC
+            </h1>
+          </div>
         </div>
 
         {/* Global Controls & Class Switcher */}
@@ -77,12 +79,14 @@ export const Header: React.FC<HeaderProps> = ({
           <div
             className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border ${
               isLightMode
-                ? 'bg-indigo-50/80 border-indigo-200 text-slate-800'
-                : 'bg-slate-800/80 border-slate-700 text-slate-200'
+                ? 'bg-light-elevated border-indigo-200/90 text-light-ink'
+                : 'bg-dark-elevated border-slate-700/80 text-dark-ink'
             }`}
           >
-            <School className="w-4 h-4 text-emerald-500 shrink-0" />
-            <span className="text-xs sm:text-sm font-semibold hidden sm:inline">Lớp:</span>
+            <School className={`w-4 h-4 shrink-0 ${isLightMode ? 'text-secondary' : 'text-emerald-400'}`} />
+            <span className={`text-xs sm:text-sm font-bold hidden sm:inline ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
+              Lớp:
+            </span>
 
             <select
               value={activeClass?.id || ''}
@@ -91,10 +95,10 @@ export const Header: React.FC<HeaderProps> = ({
                 if (found) onSelectClass(found);
               }}
               aria-label="Chọn lớp học đã lưu"
-              className={`text-xs sm:text-sm font-black rounded-lg px-2 py-0.5 outline-none cursor-pointer ${
+              className={`text-xs sm:text-sm font-display font-black rounded-lg px-2 py-0.5 outline-none cursor-pointer tabular-nums ${
                 isLightMode
-                  ? 'bg-white border border-slate-300 text-indigo-900'
-                  : 'bg-slate-900 border border-slate-700 text-emerald-300'
+                  ? 'bg-white border border-slate-300 text-primary'
+                  : 'bg-dark-canvas border border-slate-700 text-emerald-300'
               }`}
             >
               {sortClassesByGrade(savedClasses).map((cls) => (
@@ -106,10 +110,10 @@ export const Header: React.FC<HeaderProps> = ({
 
             <button
               onClick={onOpenClassManager}
-              className={`p-1 rounded-lg transition-colors cursor-pointer ${
+              className={`p-1 rounded-lg cursor-pointer ${
                 isLightMode
-                  ? 'hover:bg-indigo-100 text-indigo-600'
-                  : 'hover:bg-black/20 text-indigo-400 hover:text-white'
+                  ? 'hover:bg-indigo-200/60 text-primary'
+                  : 'hover:bg-white/10 text-indigo-300 hover:text-white'
               }`}
               title="Quản lý / Thêm / Sửa danh sách các lớp đã lưu"
             >
@@ -120,25 +124,29 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Google Sheet Database Sync Button */}
           <button
             onClick={onOpenGoogleSheet}
-            className={`px-2.5 py-1.5 rounded-xl border flex items-center gap-1.5 text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+            className={`px-2.5 py-1.5 rounded-xl border flex items-center gap-1.5 text-xs sm:text-sm font-bold cursor-pointer ${
               sheetSyncStatus === 'synced'
                 ? isLightMode
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                  : 'bg-emerald-950/60 border-emerald-700 text-emerald-300'
+                  ? 'bg-emerald-50 border-emerald-300 text-secondary'
+                  : 'bg-emerald-950/60 border-emerald-700/80 text-emerald-300'
                 : sheetSyncStatus === 'syncing'
-                  ? 'bg-indigo-600/20 border-indigo-500 text-indigo-400'
+                  ? isLightMode
+                    ? 'bg-indigo-50 border-indigo-300 text-primary'
+                    : 'bg-indigo-950/60 border-indigo-500/60 text-indigo-300'
                   : sheetSyncStatus === 'error'
-                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-400'
+                    ? isLightMode
+                      ? 'bg-rose-50 border-rose-300 text-danger'
+                      : 'bg-rose-950/60 border-rose-500/50 text-rose-300'
                     : isLightMode
-                      ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-                      : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+                      ? 'bg-white hover:bg-slate-100 border-slate-300 text-light-ink'
+                      : 'bg-dark-elevated hover:bg-slate-700 border-slate-700 text-dark-ink'
             }`}
             title="Đồng bộ dữ liệu với Google Sheet cá nhân của Thầy"
           >
             {sheetSyncStatus === 'syncing' ? (
-              <RefreshCw className="w-4 h-4 animate-spin text-indigo-400" />
+              <RefreshCw className="w-4 h-4 animate-spin" />
             ) : (
-              <FileSpreadsheet className="w-4 h-4 text-emerald-500" />
+              <FileSpreadsheet className={`w-4 h-4 ${isLightMode ? 'text-secondary' : 'text-emerald-400'}`} />
             )}
             <span className="hidden md:inline">
               {sheetSyncStatus === 'syncing'
@@ -150,7 +158,7 @@ export const Header: React.FC<HeaderProps> = ({
             {sheetSyncStatus !== 'locked' && sheetSyncStatus !== 'syncing' && (
               <span
                 className={`w-2 h-2 rounded-full ${
-                  sheetSyncStatus === 'error' ? 'bg-rose-500' : 'bg-emerald-400'
+                  sheetSyncStatus === 'error' ? 'bg-rose-500' : 'bg-emerald-500'
                 }`}
               />
             )}
@@ -159,55 +167,51 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Classroom Noise Meter Button */}
           <button
             onClick={onOpenNoiseMeter}
-            className={`p-2 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-colors cursor-pointer ${
+            className={`p-2 rounded-xl border flex items-center gap-1.5 text-xs font-bold cursor-pointer ${
               isLightMode
-                ? 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+                ? 'bg-white hover:bg-slate-100 border-slate-300 text-light-ink'
+                : 'bg-dark-elevated hover:bg-slate-700 border-slate-700 text-dark-ink'
             }`}
             title="Đồng hồ đo tiếng ồn lớp học"
           >
-            <Mic className="w-4 h-4 text-amber-500" />
+            <Mic className={`w-4 h-4 ${isLightMode ? 'text-amber-600' : 'text-tertiary'}`} />
             <span className="hidden xl:inline">Đo ồn</span>
           </button>
 
           {/* Sound toggle */}
           <button
             onClick={handleToggleSound}
-            className={`p-2 rounded-xl border flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+            className={`p-2 rounded-xl border flex items-center gap-1.5 text-xs font-medium cursor-pointer ${
               isSoundEnabled
                 ? isLightMode
-                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                  : 'bg-emerald-950/60 border-emerald-700 text-emerald-300'
+                  ? 'bg-emerald-50 border-emerald-300 text-secondary'
+                  : 'bg-emerald-950/60 border-emerald-700/80 text-emerald-300'
                 : isLightMode
-                  ? 'bg-slate-100 border-slate-200 text-slate-500'
-                  : 'bg-slate-800 border-slate-700 text-slate-400'
+                  ? 'bg-slate-100 border-slate-300 text-light-muted'
+                  : 'bg-dark-elevated border-slate-700 text-dark-muted'
             }`}
             title={isSoundEnabled ? 'Đang bật âm thanh máy chiếu' : 'Đang tắt âm thanh'}
           >
-            {isSoundEnabled ? (
-              <Volume2 className="w-4 h-4 text-emerald-500" />
-            ) : (
-              <VolumeX className="w-4 h-4" />
-            )}
+            {isSoundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
           </button>
 
           {/* Light/Dark Projector Mode */}
           <button
             onClick={() => setIsLightMode(!isLightMode)}
-            className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+            className={`p-2 rounded-xl border cursor-pointer ${
               isLightMode
-                ? 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
-                : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                ? 'bg-white border-slate-300 text-light-ink hover:bg-slate-100'
+                : 'bg-dark-elevated border-slate-700 text-dark-ink hover:bg-slate-700'
             }`}
             title={isLightMode ? 'Chuyển sang Chế độ Máy chiếu Tối' : 'Chuyển sang Chế độ Máy chiếu Sáng'}
           >
-            {isLightMode ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4 text-amber-400" />}
+            {isLightMode ? <Moon className="w-4 h-4 text-primary" /> : <Sun className="w-4 h-4 text-tertiary" />}
           </button>
 
           {/* Fullscreen toggle */}
           <button
             onClick={toggleFullscreen}
-            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 shadow-md shadow-indigo-600/30 transition-all cursor-pointer"
+            className="px-3 py-1.5 rounded-xl bg-primary hover:bg-primary-hover text-on-primary font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-sm cursor-pointer"
             title="Trình chiếu toàn màn hình (F11)"
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}

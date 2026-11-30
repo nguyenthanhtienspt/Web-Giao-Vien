@@ -14,48 +14,39 @@ export const TabsNav: React.FC<TabsNavProps> = ({
   activeTab,
   setActiveTab,
   isLightMode,
-  scoreGroupCount = 8,
   isTimerRunning = false,
 }) => {
   const tabs = [
     {
       id: 'random' as TabId,
-      number: '1',
       label: 'CHỌN NGẪU NHIÊN',
       icon: Dice5,
-      accentColor: 'indigo',
     },
     {
       id: 'groups' as TabId,
-      number: '2',
       label: 'CHIA NHÓM NHANH',
       icon: Users2,
-      accentColor: 'emerald',
     },
     {
       id: 'timer' as TabId,
-      number: '3',
       label: isTimerRunning ? 'ĐỒNG HỒ (ĐANG CHẠY)' : 'ĐỒNG HỒ ĐẾM NGƯỢC',
       icon: Timer,
-      accentColor: 'amber',
     },
     {
       id: 'scores' as TabId,
-      number: '4',
-      label: 'BẢNG ĐIỂM CÁ NHÂN & NHÓM',
+      label: 'BẢNG ĐIỂM & XẾP HẠNG',
       icon: Trophy,
-      accentColor: 'rose',
     },
   ];
 
   return (
-    <nav className="w-full px-4 sm:px-6 py-2.5">
+    <nav className="w-full px-4 sm:px-6 pt-2.5 pb-1.5">
       <div className="max-w-7xl mx-auto">
-        <div className={`grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-3 p-1.5 rounded-2xl border ${
-          isLightMode 
-            ? 'bg-slate-100 border-slate-200' 
-            : 'bg-slate-900/80 border-slate-800'
-        }`}>
+        <div
+          className={`grid grid-cols-2 md:grid-cols-4 gap-2 p-1.5 rounded-2xl ${
+            isLightMode ? 'deck-surface-light' : 'deck-surface-dark'
+          }`}
+        >
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -64,22 +55,24 @@ export const TabsNav: React.FC<TabsNavProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center justify-center gap-2.5 py-3 px-3 sm:px-4 rounded-xl font-display font-bold text-sm sm:text-base tracking-wide transition-all duration-200 whitespace-nowrap active:scale-[0.98] ${
+                className={`flex items-center justify-center gap-2.5 py-2.5 px-3 sm:px-4 rounded-xl font-display font-extrabold text-xs sm:text-sm tracking-wide whitespace-nowrap cursor-pointer ${
                   isActive
-                    ? isLightMode
-                      ? 'bg-white text-indigo-900 shadow-md border-b-4 border-indigo-600 scale-[1.01]'
-                      : 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30 border-b-4 border-indigo-400 scale-[1.01]'
+                    ? 'bg-primary text-on-primary shadow-md ring-1 ring-white/15'
                     : isLightMode
-                      ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                      ? 'text-light-muted hover:text-light-ink hover:bg-light-canvas'
+                      : 'text-dark-muted hover:text-dark-ink hover:bg-dark-elevated/80'
                 }`}
               >
-                <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                  isActive 
-                    ? isLightMode ? 'bg-indigo-100 text-indigo-700' : 'bg-white/20 text-white' 
-                    : isLightMode ? 'bg-slate-200 text-slate-700' : 'bg-slate-800 text-slate-400'
-                }`}>
-                  <Icon className="w-4 h-4" />
+                <div
+                  className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : isLightMode
+                        ? 'bg-slate-200/80 text-light-ink'
+                        : 'bg-dark-elevated text-dark-muted'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
                 </div>
                 <span className="truncate">{tab.label}</span>
               </button>

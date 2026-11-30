@@ -1,16 +1,154 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+ * DESIGN.md — "Luminous Stagecraft" Normative Tokens (Tailwind CSS v4)
+ * Synced with /DESIGN.md (@google/design.md specification)
+ * ========================================================================== */
+@theme {
+  --color-primary: #4338ca;
+  --color-on-primary: #ffffff;
+  --color-primary-hover: #3730a3;
+  --color-secondary: #047857;
+  --color-on-secondary: #ffffff;
+  --color-tertiary: #f59e0b;
+  --color-on-tertiary: #090d16;
+  --color-danger: #be123c;
+  --color-on-danger: #ffffff;
+
+  --color-dark-canvas: #070b14;
+  --color-dark-surface: #0f1629;
+  --color-dark-elevated: #182238;
+  --color-dark-ink: #f8fafc;
+  --color-dark-muted: #94a3b8;
+
+  --color-light-canvas: #f4f6fb;
+  --color-light-surface: #ffffff;
+  --color-light-elevated: #eef2ff;
+  --color-light-ink: #0f172a;
+  --color-light-muted: #475569;
+}
+
+:root {
+  --ease-stage-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spotlight: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-press: 110ms;
+  --duration-panel: 200ms;
+  --duration-spotlight: 320ms;
+}
+
 @layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: #070b14;
+    color: #f8fafc;
+  }
+
+  /* Crisp tactile studio button feedback across the entire app */
+  button:not(:disabled) {
+    transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+    transition-duration: var(--duration-press);
+    transition-timing-function: var(--ease-stage-out);
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.97);
+  }
+
+  /* High-visibility keyboard & wireless presenter focus ring */
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #f59e0b;
+    outline-offset: 2px;
   }
 }
 
 .font-display {
   font-family: 'Lexend', 'Plus Jakarta Sans', sans-serif;
+  letter-spacing: -0.015em;
 }
 
-/* Custom bounce / glow keyframes for projector visibility */
+/* ==========================================================================
+ * Optical Surface Hierarchy (Projector-Calibrated Depth & Specular Rim)
+ * ========================================================================== */
+
+/* Tier 1: Control Decks, Leaderboards & Cards */
+.deck-surface-dark {
+  background-color: rgba(15, 22, 41, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.06),
+    0 10px 28px -8px rgba(0, 0, 0, 0.55);
+}
+
+.deck-surface-light {
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  box-shadow:
+    0 1px 2px 0 rgba(15, 23, 42, 0.04),
+    0 8px 24px -6px rgba(15, 23, 42, 0.06);
+}
+
+/* Tier 2: Main Centerpiece Projector Stage */
+.stage-surface-dark {
+  background:
+    radial-gradient(70% 50% at 50% 0%, rgba(67, 56, 202, 0.22), transparent 72%),
+    linear-gradient(180deg, #0f1629 0%, #090e1c 100%);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.08),
+    0 20px 48px -12px rgba(0, 0, 0, 0.65);
+}
+
+.stage-surface-light {
+  background:
+    radial-gradient(70% 50% at 50% 0%, rgba(67, 56, 202, 0.07), transparent 72%),
+    linear-gradient(180deg, #ffffff 0%, #f8faff 100%);
+  border: 1px solid rgba(67, 56, 202, 0.2);
+  box-shadow:
+    inset 0 1px 0 0 #ffffff,
+    0 14px 36px -10px rgba(15, 23, 42, 0.09);
+}
+
+/* Snappy Panel & Modal Reveal Animations (DESIGN.md Motion Spec) */
+@keyframes panel-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes spotlight-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.motion-panel {
+  animation: panel-reveal var(--duration-panel) var(--ease-stage-out) both;
+}
+
+.motion-spotlight {
+  animation: spotlight-enter var(--duration-spotlight) var(--ease-spotlight) both;
+}
+
+/* Subtle projector visibility helpers */
 @keyframes pulse-subtle {
   0%, 100% {
     transform: scale(1);
@@ -18,19 +156,48 @@
   }
   50% {
     transform: scale(1.02);
-    opacity: 0.95;
+    opacity: 0.94;
   }
 }
 
 .animate-pulse-subtle {
-  animation: pulse-subtle 2s infinite ease-in-out;
+  animation: pulse-subtle 2.2s infinite ease-in-out;
 }
 
-/* High-contrast text shadows for projector readability */
 .text-shadow-projector {
-  text-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
 }
 
 .text-shadow-glow {
-  text-shadow: 0 0 20px rgba(99, 102, 241, 0.6);
+  text-shadow: 0 0 22px rgba(245, 158, 11, 0.45);
+}
+
+/* Clean slim scrollbars for Leaderboard & Modals */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
+}
+
+/* Respect prefers-reduced-motion per DESIGN.md spec */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

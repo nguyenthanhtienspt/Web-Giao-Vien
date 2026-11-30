@@ -223,33 +223,43 @@ export const CountdownTimerTab: React.FC<CountdownTimerTabProps> = ({
   const isWarning = timeLeft <= 60 && timeLeft > 10;
 
   const timerColorClass = isTimeUp
-    ? 'text-rose-500 animate-pulse'
+    ? isLightMode && !isTimerFullscreen
+      ? 'text-danger animate-pulse'
+      : 'text-rose-500 animate-pulse'
     : isEmergency
-      ? 'text-rose-500 animate-pulse'
+      ? isLightMode && !isTimerFullscreen
+        ? 'text-danger animate-pulse'
+        : 'text-rose-500 animate-pulse'
       : isWarning
-        ? 'text-amber-400'
-        : 'text-emerald-400';
+        ? isLightMode && !isTimerFullscreen
+          ? 'text-amber-600'
+          : 'text-tertiary'
+        : isLightMode && !isTimerFullscreen
+          ? 'text-secondary'
+          : 'text-emerald-400';
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col gap-6">
+    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col gap-4">
       {/* Top Presets Deck */}
-      <div className={`p-4 sm:p-5 rounded-3xl border flex flex-wrap items-center justify-between gap-4 ${
-        isLightMode ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-900/90 border-slate-800'
+      <div className={`px-4 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 ${
+        isLightMode ? 'deck-surface-light' : 'deck-surface-dark'
       }`}>
-        <div className="flex items-center flex-wrap gap-2">
-          <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-400 mr-2">
+        <div className="flex items-center flex-wrap gap-1.5">
+          <span className={`text-xs font-display font-extrabold uppercase tracking-wider mr-1.5 ${
+            isLightMode ? 'text-light-muted' : 'text-dark-muted'
+          }`}>
             Chọn nhanh:
           </span>
           {[1, 2, 3, 5, 10, 15, 20].map((m) => (
             <button
               key={m}
               onClick={() => handleSetPreset(m)}
-              className={`px-3 sm:px-4 py-2 rounded-xl font-display font-black text-sm sm:text-base transition-all ${
+              className={`px-3 sm:px-3.5 py-1.5 rounded-xl font-display font-black text-xs sm:text-sm cursor-pointer tabular-nums ${
                 initialDuration === m * 60 && !isTimeUp
-                  ? 'bg-indigo-600 text-white shadow-md scale-105'
+                  ? 'bg-primary text-on-primary shadow-sm'
                   : isLightMode
-                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-800'
-                    : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                    ? 'bg-light-canvas hover:bg-slate-200/80 text-light-ink border border-slate-200'
+                    : 'bg-dark-elevated hover:bg-slate-700 text-dark-ink'
               }`}
             >
               {m} phút
@@ -258,7 +268,7 @@ export const CountdownTimerTab: React.FC<CountdownTimerTabProps> = ({
         </div>
 
         {/* Custom Minutes Input & Audio Test */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center flex-wrap gap-2">
           <div className="flex items-center gap-1.5">
             <input
               type="number"
@@ -267,15 +277,15 @@ export const CountdownTimerTab: React.FC<CountdownTimerTabProps> = ({
               value={customMinutes}
               onChange={(e) => setCustomMinutes(Number(e.target.value))}
               aria-label="Nhập số phút đếm ngược"
-              className={`w-16 px-2.5 py-1.5 rounded-xl border text-center font-bold text-sm outline-none ${
-                isLightMode 
-                  ? 'bg-white border-slate-300 text-slate-900' 
-                  : 'bg-slate-800 border-slate-700 text-white'
+              className={`w-16 px-2.5 py-1.5 rounded-xl border text-center font-display font-black text-sm tabular-nums outline-none ${
+                isLightMode
+                  ? 'bg-white border-slate-300 text-light-ink'
+                  : 'bg-dark-canvas border-slate-700 text-dark-ink'
               }`}
             />
             <button
               onClick={handleApplyCustomMinutes}
-              className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold"
+              className="px-3 py-1.5 rounded-xl bg-primary hover:bg-primary-hover text-on-primary text-xs sm:text-sm font-bold cursor-pointer"
             >
               Đặt phút
             </button>
@@ -283,24 +293,26 @@ export const CountdownTimerTab: React.FC<CountdownTimerTabProps> = ({
 
           <button
             onClick={handleTestAlarm}
-            className={`px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors ${
+            className={`px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer ${
               isLightMode
-                ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'
-                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
+                ? 'bg-white hover:bg-slate-100 border-slate-300 text-light-ink'
+                : 'bg-dark-elevated hover:bg-slate-700 border-slate-700 text-dark-ink'
             }`}
             title="Nghe thử chuông báo khi hết giờ"
           >
-            <Bell className="w-4 h-4 text-amber-400" />
+            <Bell className={`w-4 h-4 ${isLightMode ? 'text-amber-600' : 'text-tertiary'}`} />
             <span className="hidden sm:inline">Thử chuông</span>
           </button>
 
           {/* Fullscreen Button */}
           <button
             onClick={toggleTimerFullscreen}
-            className={`px-3.5 py-1.5 rounded-xl border text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-xl border text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer ${
               isTimerFullscreen
-                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md shadow-amber-500/30'
-                : 'bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-300 border-indigo-500/40 hover:text-white'
+                ? 'bg-tertiary text-on-tertiary border-amber-400 shadow-sm'
+                : isLightMode
+                  ? 'bg-light-elevated hover:bg-indigo-100 border-indigo-200 text-primary'
+                  : 'bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border-indigo-500/40'
             }`}
             title={isTimerFullscreen ? 'Thu nhỏ lại (Esc)' : 'Phóng to toàn màn hình máy chiếu (Phím F)'}
           >
@@ -313,13 +325,15 @@ export const CountdownTimerTab: React.FC<CountdownTimerTabProps> = ({
       {/* Giant Projector Timer Display Stage */}
       <div className={
         isTimerFullscreen
-          ? 'fixed inset-0 z-50 bg-slate-950 p-4 sm:p-8 flex flex-col justify-between items-center w-screen h-screen overflow-y-auto'
-          : `rounded-3xl border p-8 sm:p-12 text-center flex flex-col items-center justify-center relative overflow-hidden transition-all ${
+          ? 'fixed inset-0 z-50 bg-dark-canvas p-4 sm:p-8 flex flex-col justify-between items-center w-screen h-screen overflow-y-auto text-dark-ink'
+          : `rounded-[26px] p-8 sm:p-11 text-center flex flex-col items-center justify-center relative overflow-hidden ${
               isTimeUp
-                ? 'bg-rose-950/40 border-rose-500 shadow-2xl shadow-rose-900/50 ring-8 ring-rose-500/20'
+                ? isLightMode
+                  ? 'bg-rose-50 border-2 border-danger shadow-xl ring-4 ring-rose-500/20'
+                  : 'bg-rose-950/40 border-2 border-rose-500 shadow-2xl ring-4 ring-rose-500/20'
                 : isLightMode
-                  ? 'bg-gradient-to-b from-white via-indigo-50/30 to-white border-indigo-200/80 shadow-lg'
-                  : 'bg-gradient-to-b from-slate-900 via-indigo-950/20 to-slate-900 border-slate-800 shadow-2xl'
+                  ? 'stage-surface-light'
+                  : 'stage-surface-dark'
             }`
       }>
         {/* Fullscreen top control bar */}
@@ -422,25 +436,27 @@ export const CountdownTimerTab: React.FC<CountdownTimerTabProps> = ({
             } ${timerColorClass}`}>
               {formattedMinutes}:{formattedSeconds}
             </div>
-            <div className={`font-bold text-slate-400 mt-2 ${isTimerFullscreen ? 'text-base sm:text-xl' : 'text-sm sm:text-base'}`}>
-              {isTimeUp 
-                ? 'ĐÃ HẾT THỜI GIAN' 
-                : isRunning 
-                  ? 'ĐANG ĐẾM NGƯỢC...' 
+            <div className={`font-bold mt-2 ${
+              isLightMode && !isTimerFullscreen ? 'text-light-muted' : 'text-dark-muted'
+            } ${isTimerFullscreen ? 'text-base sm:text-xl' : 'text-sm sm:text-base'}`}>
+              {isTimeUp
+                ? 'ĐÃ HẾT THỜI GIAN'
+                : isRunning
+                  ? 'ĐANG ĐẾM NGƯỢC...'
                   : 'ĐANG TẠM DỪNG'}
             </div>
           </div>
         </div>
 
         {/* Primary Controls */}
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-4 sm:gap-6">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3 sm:gap-5">
           {/* Play/Pause Button */}
           <button
             onClick={togglePlayPause}
-            className={`px-10 sm:px-14 py-4 sm:py-5 rounded-2xl font-black font-display text-2xl sm:text-3xl flex items-center gap-3 transition-transform active:scale-95 shadow-xl cursor-pointer ${
+            className={`px-10 sm:px-14 py-4 rounded-2xl font-black font-display text-2xl sm:text-3xl flex items-center gap-3 shadow-lg cursor-pointer ${
               isRunning
-                ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/30'
-                : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/40'
+                ? 'bg-tertiary hover:bg-amber-400 text-on-tertiary'
+                : 'bg-secondary hover:bg-emerald-600 text-on-secondary'
             }`}
           >
             {isRunning ? (
@@ -459,14 +475,14 @@ export const CountdownTimerTab: React.FC<CountdownTimerTabProps> = ({
           {/* Reset Button */}
           <button
             onClick={handleReset}
-            className={`px-6 sm:px-8 py-4 sm:py-5 rounded-2xl font-bold font-display text-lg sm:text-xl flex items-center gap-2 border transition-all active:scale-95 ${
-              isLightMode
-                ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
-                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+            className={`px-6 sm:px-7 py-4 rounded-2xl font-bold font-display text-lg flex items-center gap-2 border cursor-pointer ${
+              isLightMode && !isTimerFullscreen
+                ? 'bg-white hover:bg-slate-100 border-slate-300 text-light-ink'
+                : 'bg-dark-elevated hover:bg-slate-700 border-slate-700 text-dark-ink'
             }`}
             title="Đặt lại về thời gian ban đầu"
           >
-            <RotateCcw className="w-6 h-6" />
+            <RotateCcw className="w-5 h-5" />
             <span>Đặt lại</span>
           </button>
 
@@ -474,14 +490,22 @@ export const CountdownTimerTab: React.FC<CountdownTimerTabProps> = ({
           <div className="flex items-center gap-2">
             <button
               onClick={() => handleAddExtraTime(30)}
-              className="px-4 py-4 rounded-2xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-400 border border-indigo-500/40 font-bold text-base active:scale-95 transition-all"
+              className={`px-4 py-4 rounded-2xl border font-bold text-sm sm:text-base cursor-pointer ${
+                isLightMode && !isTimerFullscreen
+                  ? 'bg-light-elevated hover:bg-indigo-100 border-indigo-200 text-primary'
+                  : 'bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border-indigo-500/40'
+              }`}
               title="Cộng thêm 30 giây"
             >
               +30 giây
             </button>
             <button
               onClick={() => handleAddExtraTime(60)}
-              className="px-4 py-4 rounded-2xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-400 border border-indigo-500/40 font-bold text-base active:scale-95 transition-all"
+              className={`px-4 py-4 rounded-2xl border font-bold text-sm sm:text-base cursor-pointer ${
+                isLightMode && !isTimerFullscreen
+                  ? 'bg-light-elevated hover:bg-indigo-100 border-indigo-200 text-primary'
+                  : 'bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border-indigo-500/40'
+              }`}
               title="Cộng thêm 1 phút"
             >
               +1 phút
@@ -490,8 +514,28 @@ export const CountdownTimerTab: React.FC<CountdownTimerTabProps> = ({
         </div>
 
         {/* Tip footer */}
-        <div className="mt-6 text-xs sm:text-sm text-slate-400 flex items-center gap-2 flex-wrap justify-center">
-          <span>Phím tắt: <kbd className="px-2 py-0.5 rounded bg-slate-700 text-white font-mono text-xs">Space</kbd> / <kbd className="px-2 py-0.5 rounded bg-slate-700 text-white font-mono text-xs">PageDown (Bút chiếu)</kbd> Bắt đầu · Tạm dừng</span>
+        <div className={`mt-6 text-xs sm:text-sm font-medium flex items-center gap-2 flex-wrap justify-center ${
+          isLightMode && !isTimerFullscreen ? 'text-light-muted' : 'text-dark-muted'
+        }`}>
+          <span>
+            Phím tắt:{' '}
+            <kbd className={`px-2 py-0.5 rounded font-mono font-bold text-xs ${
+              isLightMode && !isTimerFullscreen
+                ? 'bg-light-elevated text-primary border border-indigo-200'
+                : 'bg-dark-elevated text-dark-ink border border-slate-700'
+            }`}>
+              Space
+            </kbd>{' '}
+            /{' '}
+            <kbd className={`px-2 py-0.5 rounded font-mono font-bold text-xs ${
+              isLightMode && !isTimerFullscreen
+                ? 'bg-light-elevated text-primary border border-indigo-200'
+                : 'bg-dark-elevated text-dark-ink border border-slate-700'
+            }`}>
+              PageDown
+            </kbd>{' '}
+            Bắt đầu · Tạm dừng
+          </span>
         </div>
       </div>
     </div>

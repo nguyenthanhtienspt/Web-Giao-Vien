@@ -362,11 +362,11 @@ export const GroupSplitterTab: React.FC<GroupSplitterTabProps> = ({
     sourceType === 'numbers' ? presentNumbers.length : presentCustomList.length;
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col gap-5">
+    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col gap-4">
       {/* Control Panel */}
       <div
-        className={`p-4 sm:p-5 rounded-3xl border flex flex-col gap-4 ${
-          isLightMode ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-900/90 border-slate-800'
+        className={`px-4 py-3.5 rounded-2xl flex flex-col gap-4 ${
+          isLightMode ? 'deck-surface-light' : 'deck-surface-dark'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -509,23 +509,20 @@ export const GroupSplitterTab: React.FC<GroupSplitterTabProps> = ({
 
       {/* Summary Kicker & Touch/Drag Hint */}
       <div
-        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm px-2 ${
-          isLightMode ? 'text-slate-600' : 'text-slate-400'
+        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm px-2 font-medium ${
+          isLightMode ? 'text-light-muted' : 'text-dark-muted'
         }`}
       >
         <div className="flex items-center gap-2 flex-wrap">
           <span>
             Chia{' '}
-            <strong className={isLightMode ? 'text-slate-900 font-black' : 'text-white font-bold'}>
-              {totalPoolSize} học sinh có mặt
+            <strong className={isLightMode ? 'text-light-ink font-black' : 'text-dark-ink font-bold'}>
+              {totalPoolSize} học sinh
             </strong>{' '}
             thành{' '}
-            <strong className={isLightMode ? 'text-slate-900 font-black' : 'text-white font-bold'}>
+            <strong className={isLightMode ? 'text-light-ink font-black' : 'text-dark-ink font-bold'}>
               {groups.length} nhóm
             </strong>
-            {absentStudents.length > 0 && (
-              <span className="text-rose-500 font-bold ml-1">(Đã trừ {absentStudents.length} HS vắng)</span>
-            )}
           </span>
           <span className="hidden sm:inline opacity-50">•</span>
           <span>
@@ -534,9 +531,9 @@ export const GroupSplitterTab: React.FC<GroupSplitterTabProps> = ({
           </span>
         </div>
         <div
-          className={`flex items-center gap-1.5 text-xs px-3 py-1 rounded-full w-fit border font-semibold ${
+          className={`flex items-center gap-1.5 text-xs px-3 py-1 rounded-full w-fit border font-bold ${
             isLightMode
-              ? 'text-indigo-700 bg-indigo-50 border-indigo-200'
+              ? 'text-primary bg-light-elevated border-indigo-200'
               : 'text-indigo-300 bg-indigo-500/10 border-indigo-500/30'
           }`}
         >

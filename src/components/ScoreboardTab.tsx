@@ -711,25 +711,25 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
 
       {/* Compact Single Top Toolbar */}
       <div
-        className={`px-3.5 py-2.5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
-          isLightMode ? 'bg-white border-slate-200 shadow-xs' : 'bg-slate-900/90 border-slate-800'
+        className={`px-3.5 py-2.5 rounded-2xl flex flex-wrap items-center justify-between gap-3 ${
+          isLightMode ? 'deck-surface-light' : 'deck-surface-dark'
         }`}
       >
         {/* Left: Mode Toggle (Học sinh | Bảng Vàng | Nhóm) + Month Navigator */}
         <div className="flex items-center flex-wrap gap-2">
           <div
             className={`flex items-center gap-1 p-1 rounded-xl ${
-              isLightMode ? 'bg-slate-100' : 'bg-slate-950 border border-slate-800'
+              isLightMode ? 'bg-light-canvas border border-slate-200/80' : 'bg-dark-canvas border border-slate-800'
             }`}
           >
             <button
               onClick={() => setScoreMode('students')}
-              className={`px-3 py-1.5 rounded-lg font-display font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer transition-all ${
+              className={`px-3 py-1.5 rounded-lg font-display font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer ${
                 scoreMode === 'students'
-                  ? 'bg-emerald-600 text-white shadow'
+                  ? 'bg-secondary text-on-secondary shadow-sm'
                   : isLightMode
-                    ? 'text-slate-600 hover:text-slate-900'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'text-light-muted hover:text-light-ink'
+                    : 'text-dark-muted hover:text-dark-ink'
               }`}
             >
               <GraduationCap className="w-4 h-4" />
@@ -741,11 +741,11 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                 setScoreMode('podium');
                 if (rankedStudents.length > 0) soundManager.playWinner();
               }}
-              className={`px-3 py-1.5 rounded-lg font-display font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer transition-all ${
+              className={`px-3 py-1.5 rounded-lg font-display font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer ${
                 scoreMode === 'podium'
-                  ? 'bg-amber-500 text-slate-950 shadow'
+                  ? 'bg-tertiary text-on-tertiary shadow-sm'
                   : isLightMode
-                    ? 'text-slate-600 hover:text-slate-900'
+                    ? 'text-amber-800 hover:text-amber-950'
                     : 'text-amber-400 hover:text-amber-300'
               }`}
               title="Chiếu Bảng Vàng & Bục Vinh Quang Top 1–2–3 toàn màn hình"
@@ -756,12 +756,12 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
 
             <button
               onClick={() => setScoreMode('groups')}
-              className={`px-3 py-1.5 rounded-lg font-display font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer transition-all ${
+              className={`px-3 py-1.5 rounded-lg font-display font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer ${
                 scoreMode === 'groups'
-                  ? 'bg-indigo-600 text-white shadow'
+                  ? 'bg-primary text-on-primary shadow-sm'
                   : isLightMode
-                    ? 'text-slate-600 hover:text-slate-900'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'text-light-muted hover:text-light-ink'
+                    : 'text-dark-muted hover:text-dark-ink'
               }`}
             >
               <Users2 className="w-4 h-4" />
@@ -772,7 +772,7 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
           {scoreMode !== 'groups' && (
             <div
               className={`flex items-center gap-1 px-1.5 py-1 rounded-xl border ${
-                isLightMode ? 'bg-slate-50 border-slate-200' : 'bg-slate-950 border-slate-800'
+                isLightMode ? 'bg-light-canvas border-slate-200' : 'bg-dark-canvas border-slate-800'
               }`}
             >
               <button
@@ -787,7 +787,9 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                 value={selectedMonth}
                 onChange={(e) => e.target.value && onSelectMonth(e.target.value)}
                 aria-label="Chọn tháng"
-                className="bg-transparent text-xs sm:text-sm font-display font-black text-emerald-500 outline-none cursor-pointer px-1"
+                className={`bg-transparent text-xs sm:text-sm font-display font-black outline-none cursor-pointer px-1 tabular-nums ${
+                  isLightMode ? 'text-secondary' : 'text-emerald-400'
+                }`}
               />
               <button
                 onClick={() => onSelectMonth(shiftMonthKey(selectedMonth, 1))}
@@ -802,22 +804,24 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
           {scoreMode === 'students' && (
             <div
               className={`flex items-center gap-1 p-1 rounded-xl border ${
-                isLightMode ? 'bg-slate-50 border-slate-200' : 'bg-slate-950 border-slate-800'
+                isLightMode ? 'bg-light-canvas border-slate-200' : 'bg-dark-canvas border-slate-800'
               }`}
               title="Chọn sẵn 1 mức điểm (5–10) nếu muốn chấm 1 chạm hàng loạt"
             >
-              <span className="text-[11px] font-bold text-slate-400 px-1 hidden xl:inline">
+              <span className={`text-[11px] font-bold px-1 hidden xl:inline ${
+                isLightMode ? 'text-light-muted' : 'text-dark-muted'
+              }`}>
                 Chấm nhanh:
               </span>
               <button
                 type="button"
                 onClick={() => setQuickGradePreset(null)}
-                className={`px-2 py-1 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                className={`px-2 py-1 rounded-lg text-xs font-bold cursor-pointer ${
                   quickGradePreset === null
-                    ? 'bg-indigo-600 text-white shadow-xs'
+                    ? 'bg-primary text-on-primary shadow-xs'
                     : isLightMode
-                      ? 'text-slate-600 hover:bg-slate-200/70'
-                      : 'text-slate-400 hover:bg-slate-800'
+                      ? 'text-light-muted hover:bg-slate-200/70'
+                      : 'text-dark-muted hover:bg-dark-elevated'
                 }`}
               >
                 Từng em
@@ -827,12 +831,12 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                   key={g}
                   type="button"
                   onClick={() => setQuickGradePreset(quickGradePreset === g ? null : g)}
-                  className={`px-2 py-1 rounded-lg font-display font-black text-xs cursor-pointer transition-all ${
+                  className={`px-2 py-1 rounded-lg font-display font-black text-xs cursor-pointer tabular-nums ${
                     quickGradePreset === g
-                      ? 'bg-emerald-600 text-white shadow-xs'
+                      ? 'bg-secondary text-on-secondary shadow-xs'
                       : isLightMode
-                        ? 'text-slate-600 hover:bg-slate-200/70'
-                        : 'text-slate-400 hover:bg-slate-800'
+                        ? 'text-light-muted hover:bg-slate-200/70'
+                        : 'text-dark-muted hover:bg-dark-elevated'
                   }`}
                 >
                   {g}đ
@@ -1177,13 +1181,13 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* LEFT / SIDEBAR: CLASS LEADERBOARD */}
           <div
-            className={`lg:col-span-4 rounded-2xl border p-4 flex flex-col gap-3 lg:sticky lg:top-4 ${
-              isLightMode ? 'bg-white border-slate-200 shadow-xs' : 'bg-slate-900/90 border-slate-800'
+            className={`lg:col-span-4 rounded-2xl p-4 flex flex-col gap-3 lg:sticky lg:top-16 ${
+              isLightMode ? 'deck-surface-light' : 'deck-surface-dark'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Trophy className="w-5 h-5 text-amber-500 shrink-0" />
+                <Trophy className={`w-5 h-5 shrink-0 ${isLightMode ? 'text-amber-600' : 'text-tertiary'}`} />
                 <h3 className="font-display font-black text-sm sm:text-base uppercase tracking-tight">
                   BẢNG XẾP HẠNG · T.{selectedMonth.split('-')[1]}
                 </h3>
@@ -1192,7 +1196,7 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
               {rankingScope === 'inClass' && rankedStudents.length > 0 && (
                 <button
                   onClick={() => setScoreMode('podium')}
-                  className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-tertiary hover:bg-amber-400 text-on-tertiary font-black text-[11px] flex items-center gap-1 cursor-pointer"
                   title="Phóng to Bục Vinh Quang toàn màn chiếu"
                 >
                   <Sparkles className="w-3 h-3 fill-current" />
@@ -1204,17 +1208,17 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
             {/* Scope Toggle: In Class vs Across 12 Classes */}
             <div
               className={`grid grid-cols-2 gap-1 p-1 rounded-xl text-xs font-bold ${
-                isLightMode ? 'bg-slate-100' : 'bg-slate-950 border border-slate-800'
+                isLightMode ? 'bg-light-canvas border border-slate-200/80' : 'bg-dark-canvas border border-slate-800'
               }`}
             >
               <button
                 onClick={() => setRankingScope('inClass')}
-                className={`py-1.5 rounded-lg flex items-center justify-center gap-1 cursor-pointer transition-all ${
+                className={`py-1.5 rounded-lg flex items-center justify-center gap-1 cursor-pointer ${
                   rankingScope === 'inClass'
-                    ? 'bg-amber-500 text-slate-950 font-black shadow-xs'
+                    ? 'bg-tertiary text-on-tertiary font-black shadow-xs'
                     : isLightMode
-                      ? 'text-slate-600 hover:text-slate-900'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'text-light-muted hover:text-light-ink'
+                      : 'text-dark-muted hover:text-dark-ink'
                 }`}
               >
                 <Crown className="w-3.5 h-3.5" />
@@ -1222,12 +1226,12 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
               </button>
               <button
                 onClick={() => setRankingScope('allClasses')}
-                className={`py-1.5 rounded-lg flex items-center justify-center gap-1 cursor-pointer transition-all ${
+                className={`py-1.5 rounded-lg flex items-center justify-center gap-1 cursor-pointer ${
                   rankingScope === 'allClasses'
-                    ? 'bg-indigo-600 text-white font-black shadow-xs'
+                    ? 'bg-primary text-on-primary font-black shadow-xs'
                     : isLightMode
-                      ? 'text-slate-600 hover:text-slate-900'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'text-light-muted hover:text-light-ink'
+                      : 'text-dark-muted hover:text-dark-ink'
                 }`}
               >
                 <School className="w-3.5 h-3.5" />
@@ -1237,8 +1241,12 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
 
             {rankingScope === 'inClass' && (
               <div className="flex items-center justify-between text-[11px] px-1">
-                <span className="text-slate-400 font-semibold">
-                  Đã chấm: <strong className="text-emerald-500">{activeClassStats.count}</strong> cột
+                <span className={`font-semibold ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
+                  Đã chấm:{' '}
+                  <strong className={isLightMode ? 'text-secondary font-black' : 'text-emerald-400 font-black'}>
+                    {activeClassStats.count}
+                  </strong>{' '}
+                  cột
                   {activeClassStats.count > 0 && ` · ĐTB lớp: ${activeClassStats.avg.toFixed(1)}`}
                 </span>
                 <div className="flex items-center gap-1">
@@ -1247,8 +1255,12 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                     onClick={() => setRankMetric('avg')}
                     className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${
                       rankMetric === 'avg'
-                        ? 'bg-emerald-500/20 text-emerald-500'
-                        : 'text-slate-400 hover:text-slate-300'
+                        ? isLightMode
+                          ? 'bg-emerald-100 text-secondary'
+                          : 'bg-emerald-500/20 text-emerald-400'
+                        : isLightMode
+                          ? 'text-light-muted hover:text-light-ink'
+                          : 'text-dark-muted hover:text-dark-ink'
                     }`}
                     title="Xếp hạng theo Điểm trung bình cao nhất"
                   >
@@ -1259,8 +1271,12 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                     onClick={() => setRankMetric('count')}
                     className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${
                       rankMetric === 'count'
-                        ? 'bg-emerald-500/20 text-emerald-500'
-                        : 'text-slate-400 hover:text-slate-300'
+                        ? isLightMode
+                          ? 'bg-emerald-100 text-secondary'
+                          : 'bg-emerald-500/20 text-emerald-400'
+                        : isLightMode
+                          ? 'text-light-muted hover:text-light-ink'
+                          : 'text-dark-muted hover:text-dark-ink'
                     }`}
                     title="Xếp hạng theo mức độ Tích cực phát biểu (nhiều cột điểm nhất)"
                   >
@@ -1564,7 +1580,7 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                       {/* Inline Quick Grade Picker */}
                       {isExpanded && (
                         <div
-                          className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-xs animate-in fade-in duration-150 ${
+                          className={`pt-2 border-t flex flex-wrap items-center justify-between gap-2 text-xs motion-panel ${
                             isLightMode ? 'border-indigo-200' : 'border-slate-800'
                           }`}
                         >

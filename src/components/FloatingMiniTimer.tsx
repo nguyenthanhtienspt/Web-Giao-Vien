@@ -30,16 +30,16 @@ export const FloatingMiniTimer: React.FC<FloatingMiniTimerProps> = ({
   const isUrgent = timeLeft <= 10 && timeLeft > 0;
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 animate-in slide-in-from-bottom-4 duration-200">
+    <div className="fixed bottom-4 right-4 z-40 motion-panel">
       <div
         className={`rounded-2xl border-2 px-4 py-2.5 shadow-2xl flex items-center gap-3 ${
           isTimeUp
-            ? 'bg-rose-600 border-rose-300 text-white animate-bounce'
+            ? 'bg-danger border-rose-300 text-on-danger animate-bounce'
             : isUrgent
               ? 'bg-rose-950/95 border-rose-500 text-rose-200 ring-4 ring-rose-500/30'
               : isLightMode
-                ? 'bg-white/95 backdrop-blur border-indigo-400 text-slate-900'
-                : 'bg-slate-900/95 backdrop-blur border-indigo-500 text-white'
+                ? 'bg-light-surface/95 backdrop-blur border-primary text-light-ink'
+                : 'bg-dark-surface/95 backdrop-blur border-indigo-400 text-dark-ink'
         }`}
       >
         <button
