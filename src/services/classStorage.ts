@@ -505,7 +505,7 @@ export const DEFAULT_CLASSES: SavedClass[] = [
   {
     id: "class_9b",
     name: "Lớp 9B",
-    studentCount: 41,
+    studentCount: 40,
     students: [
       "Đoàn Thế Anh",
       "Lê Đức Anh",
@@ -517,7 +517,6 @@ export const DEFAULT_CLASSES: SavedClass[] = [
       "Phạm Trung Dũng",
       "Đoàn Thành Đạt",
       "Hoàng Thành Đạt",
-      "Lê Anh Đức",
       "Vương Thị Hà Giang",
       "Phạm Minh Hằng",
       "Trần Thị Ngọc Hân",
@@ -589,13 +588,29 @@ export const classStorage = {
           if (
             (defCls.name === "Lớp 7B" && parsed[foundIdx].students.length < 40) ||
             (defCls.name === "Lớp 9A1" && parsed[foundIdx].students.length < 35) ||
-            (defCls.name === "Lớp 9B" && parsed[foundIdx].students.length < 41)
+            (defCls.name === "Lớp 9B" && parsed[foundIdx].students.length < 40)
           ) {
             parsed[foundIdx] = defCls;
             hasNew = true;
           }
         }
       });
+
+      // One-time roster update: remove "Lê Anh Đức" from Lớp 9B in cached localStorage
+      if (!localStorage.getItem("tro_ly_migration_remove_9b_lad_v1")) {
+        parsed = parsed.map((cls) => {
+          if (
+            cls.name.toLowerCase().replace(/\s+/g, "") === "lớp9b" &&
+            cls.students.some((st) => st.trim() === "Lê Anh Đức")
+          ) {
+            const nextStudents = cls.students.filter((st) => st.trim() !== "Lê Anh Đức");
+            hasNew = true;
+            return { ...cls, students: nextStudents, studentCount: nextStudents.length };
+          }
+          return cls;
+        });
+        localStorage.setItem("tro_ly_migration_remove_9b_lad_v1", "1");
+      }
 
       // Remove placeholder sample 6A if 6A1 exists
       parsed = parsed.filter(
