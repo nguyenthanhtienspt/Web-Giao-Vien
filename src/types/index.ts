@@ -53,6 +53,12 @@ export type ClassMonthlyStudentScores = Record<string, Record<string, number[]>>
  */
 export type ClassMonthlyGradeDates = Record<string, Record<string, string[]>>;
 
+/**
+ * Map of monthKey ("YYYY-MM") -> { [studentName]: remainingSpins }
+ * Confirmed reward spins granted from the monthly leaderboard.
+ */
+export type ClassMonthlyRewardSpins = Record<string, Record<string, number>>;
+
 export interface SavedClass {
   id: string;
   name: string;

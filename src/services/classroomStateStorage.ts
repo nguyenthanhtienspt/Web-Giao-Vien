@@ -3,6 +3,7 @@ import {
   GroupScore,
   ClassMonthlyStudentScores,
   ClassMonthlyGradeDates,
+  ClassMonthlyRewardSpins,
   PrizeItem,
   PrizeHistoryEntry,
 } from '../types';
@@ -42,6 +43,7 @@ const QUESTION_BANK_KEY = 'tro_ly_question_bank_v2';
 const LEGACY_QUESTION_BANK_KEY = 'tro_ly_question_bank_v1';
 const PRIZE_LIST_KEY = 'tro_ly_prize_list_v1';
 const PRIZE_HISTORY_KEY = 'tro_ly_prize_history_v1';
+const REWARD_SPINS_BY_CLASS_KEY = 'tro_ly_reward_spins_by_class_v1';
 
 export const DEFAULT_PRIZES: PrizeItem[] = [
   { id: 'p_1', name: 'Bút bi may mắn 🖊️', quantity: 5, enabled: true },
@@ -465,6 +467,19 @@ export const classroomStateStorage = {
     const map = readJsonMap<Record<string, ClassMonthlyGradeDates>>(STUDENT_GRADE_DATES_KEY, {});
     map[classId] = datesMap;
     writeJsonMap(STUDENT_GRADE_DATES_KEY, map);
+  },
+
+  // 4d. Confirmed monthly reward spin counts per class: classId -> { "YYYY-MM": { [studentName]: remainingSpins } }
+  getMonthlyRewardSpinsForClass(classId: string): ClassMonthlyRewardSpins {
+    const map = readJsonMap<Record<string, ClassMonthlyRewardSpins>>(REWARD_SPINS_BY_CLASS_KEY, {});
+    const clsData = map[classId];
+    return clsData && typeof clsData === 'object' ? clsData : {};
+  },
+
+  saveMonthlyRewardSpinsForClass(classId: string, spinsMap: ClassMonthlyRewardSpins): void {
+    const map = readJsonMap<Record<string, ClassMonthlyRewardSpins>>(REWARD_SPINS_BY_CLASS_KEY, {});
+    map[classId] = spinsMap;
+    writeJsonMap(REWARD_SPINS_BY_CLASS_KEY, map);
   },
 
   // 5. Question bank for Random Picker (multi-grade sets + answer reveal)

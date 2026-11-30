@@ -20,6 +20,7 @@ import {
   TimerSnapshot,
   ClassMonthlyStudentScores,
   ClassMonthlyGradeDates,
+  ClassMonthlyRewardSpins,
   PrizeItem,
   PrizeHistoryEntry,
 } from './types';
@@ -118,6 +119,9 @@ export default function App() {
   const [prizeHistory, setPrizeHistory] = useState<PrizeHistoryEntry[]>(() =>
     classroomStateStorage.getPrizeHistory()
   );
+  const [monthlyRewardSpins, setMonthlyRewardSpins] = useState<ClassMonthlyRewardSpins>(() =>
+    classroomStateStorage.getMonthlyRewardSpinsForClass(activeClassId)
+  );
   const [rewardTargetStudent, setRewardTargetStudent] = useState<string>('');
 
   // Timer snapshot & external commands for FloatingMiniTimer / Quick Question Timer
@@ -147,6 +151,7 @@ export default function App() {
       setScoreGroups(classroomStateStorage.getScoreboardForClass(targetClass.id));
       setMonthlyScores(classroomStateStorage.getMonthlyScoresForClass(targetClass.id));
       setMonthlyGradeDates(classroomStateStorage.getMonthlyGradeDatesForClass(targetClass.id));
+      setMonthlyRewardSpins(classroomStateStorage.getMonthlyRewardSpinsForClass(targetClass.id));
     }
     setPrizes(classroomStateStorage.getPrizeList());
   };
@@ -192,6 +197,8 @@ export default function App() {
     setScoreGroups(classroomStateStorage.getScoreboardForClass(activeClassId));
     setMonthlyScores(classroomStateStorage.getMonthlyScoresForClass(activeClassId));
     setMonthlyGradeDates(classroomStateStorage.getMonthlyGradeDatesForClass(activeClassId));
+    setMonthlyRewardSpins(classroomStateStorage.getMonthlyRewardSpinsForClass(activeClassId));
+    setRewardTargetStudent('');
     setScoreUndoStack([]);
     setStudentScoreUndoStack([]);
   }, [activeClassId]);
@@ -417,9 +424,73 @@ export default function App() {
   };
 
   const handleOpenRewardSpinForStudent = (studentName: string) => {
+    // Ensure student has at least 1 spin if opened via quick button
+    const curMonthSpins = { ...(monthlyRewardSpins[selectedMonth] || {}) };
+    if (!curMonthSpins[studentName] || curMonthSpins[studentName] <= 0) {
+      curMonthSpins[studentName] = 1;
+      const nextAll: ClassMonthlyRewardSpins = {
+        ...monthlyRewardSpins,
+        [selectedMonth]: curMonthSpins,
+      };
+      setMonthlyRewardSpins(nextAll);
+      classroomStateStorage.saveMonthlyRewardSpinsForClass(activeClassId, nextAll);
+      scheduleBackgroundSheetPush();
+    }
     setRewardTargetStudent(studentName);
     setActiveTab('rewards');
     showToast(`Mở vòng quay phần thưởng dành cho ${studentName}!`);
+  };
+
+  // Confirm spin allocations directly from Monthly Leaderboard -> switch to Rewards tab
+  const handleConfirmMonthlyRewardSpins = (
+    spinsForMonth: Record<string, number>,
+    orderedNames: string[]
+  ) => {
+    const cleanSpins: Record<string, number> = {};
+    let totalSpins = 0;
+    let studentWithSpinsCount = 0;
+    orderedNames.forEach((name) => {
+      const cnt = Math.max(0, Math.round(spinsForMonth[name] || 0));
+      if (cnt > 0) {
+        cleanSpins[name] = cnt;
+        totalSpins += cnt;
+        studentWithSpinsCount += 1;
+      }
+    });
+
+    const nextAll: ClassMonthlyRewardSpins = {
+      ...monthlyRewardSpins,
+      [selectedMonth]: cleanSpins,
+    };
+    setMonthlyRewardSpins(nextAll);
+    classroomStateStorage.saveMonthlyRewardSpinsForClass(activeClassId, nextAll);
+    scheduleBackgroundSheetPush();
+
+    const firstStudent = orderedNames.find((n) => (cleanSpins[n] || 0) > 0) || '';
+    setRewardTargetStudent(firstStudent);
+    setActiveTab('rewards');
+    showToast(
+      totalSpins > 0
+        ? `Đã xác nhận ${totalSpins} lượt quay thưởng cho ${studentWithSpinsCount} học sinh!`
+        : 'Đã đặt lại danh sách lượt quay thưởng của tháng!'
+    );
+  };
+
+  const handleUpdateSingleStudentSpin = (studentName: string, nextCount: number) => {
+    const curMonthSpins = { ...(monthlyRewardSpins[selectedMonth] || {}) };
+    const clamped = Math.max(0, Math.round(nextCount));
+    if (clamped > 0) {
+      curMonthSpins[studentName] = clamped;
+    } else {
+      delete curMonthSpins[studentName];
+    }
+    const nextAll: ClassMonthlyRewardSpins = {
+      ...monthlyRewardSpins,
+      [selectedMonth]: curMonthSpins,
+    };
+    setMonthlyRewardSpins(nextAll);
+    classroomStateStorage.saveMonthlyRewardSpinsForClass(activeClassId, nextAll);
+    scheduleBackgroundSheetPush();
   };
 
   const handleSaveToActiveClass = (students: string[]) => {
@@ -591,6 +662,8 @@ export default function App() {
             onResetMonthScores={handleResetMonthScores}
             canUndoStudentScore={studentScoreUndoStack.length > 0}
             onUndoStudentScore={handleUndoStudentMonthlyScore}
+            currentMonthSpins={monthlyRewardSpins[selectedMonth] || {}}
+            onConfirmRewardSpins={handleConfirmMonthlyRewardSpins}
             onOpenRewardSpin={handleOpenRewardSpinForStudent}
             onNotify={showToast}
           />
@@ -608,11 +681,15 @@ export default function App() {
               isLightMode={isLightMode}
               isActive={activeTab === 'rewards'}
               activeClassName={activeClass?.name}
+              selectedMonthLabel={formatMonthLabel(selectedMonth)}
               students={customList}
               prizes={prizes}
               onUpdatePrizes={handleUpdatePrizes}
               prizeHistory={prizeHistory}
               onUpdateHistory={handleUpdatePrizeHistory}
+              studentSpins={monthlyRewardSpins[selectedMonth] || {}}
+              onUpdateStudentSpin={handleUpdateSingleStudentSpin}
+              onGoToLeaderboard={() => setActiveTab('scores')}
               targetStudent={rewardTargetStudent}
               onChangeTargetStudent={setRewardTargetStudent}
               onAwardStudentGrade={(stName, grade) =>

@@ -1,4 +1,11 @@
-import { SavedClass, GroupScore, GroupItem, ClassMonthlyStudentScores, ClassMonthlyGradeDates } from '../types';
+import {
+  SavedClass,
+  GroupScore,
+  GroupItem,
+  ClassMonthlyStudentScores,
+  ClassMonthlyGradeDates,
+  ClassMonthlyRewardSpins,
+} from '../types';
 import { classStorage, sortClassesByGrade } from './classStorage';
 import {
   classroomStateStorage,
@@ -24,6 +31,7 @@ export interface ScoreGroupsCloudEnvelope {
   groups: GroupScore[];
   monthlyStudentScores: ClassMonthlyStudentScores;
   monthlyGradeDates?: ClassMonthlyGradeDates;
+  monthlyRewardSpins?: ClassMonthlyRewardSpins;
 }
 
 export interface RemoteClassStateItem {
@@ -305,6 +313,7 @@ export const googleSheetSync = {
           groups: classroomStateStorage.getScoreboardForClass(cls.id),
           monthlyStudentScores: classroomStateStorage.getMonthlyScoresForClass(cls.id),
           monthlyGradeDates: classroomStateStorage.getMonthlyGradeDatesForClass(cls.id),
+          monthlyRewardSpins: classroomStateStorage.getMonthlyRewardSpinsForClass(cls.id),
         },
         absent: classroomStateStorage.getAbsentForClass(cls.id),
         splitGroups: classroomStateStorage.getSplitGroupsForClass(cls.id),
@@ -389,6 +398,9 @@ export const googleSheetSync = {
             }
             if (env.monthlyGradeDates && typeof env.monthlyGradeDates === 'object') {
               classroomStateStorage.saveMonthlyGradeDatesForClass(classId, env.monthlyGradeDates);
+            }
+            if (env.monthlyRewardSpins && typeof env.monthlyRewardSpins === 'object') {
+              classroomStateStorage.saveMonthlyRewardSpinsForClass(classId, env.monthlyRewardSpins);
             }
           }
           if (Array.isArray(st.absent)) {

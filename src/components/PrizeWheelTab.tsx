@@ -20,6 +20,7 @@ import {
   CheckSquare,
   Square,
   FileSpreadsheet,
+  Trophy,
 } from 'lucide-react';
 import { PrizeItem, PrizeHistoryEntry } from '../types';
 import { soundManager } from '../services/sound';
@@ -32,11 +33,15 @@ interface PrizeWheelTabProps {
   isLightMode: boolean;
   isActive?: boolean;
   activeClassName?: string;
+  selectedMonthLabel?: string;
   students: string[];
   prizes: PrizeItem[];
   onUpdatePrizes: (next: PrizeItem[]) => void;
   prizeHistory: PrizeHistoryEntry[];
   onUpdateHistory: (next: PrizeHistoryEntry[]) => void;
+  studentSpins?: Record<string, number>;
+  onUpdateStudentSpin?: (studentName: string, nextCount: number) => void;
+  onGoToLeaderboard?: () => void;
   targetStudent: string;
   onChangeTargetStudent: (name: string) => void;
   onAwardStudentGrade?: (studentName: string, grade: number) => void;
@@ -85,11 +90,15 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
   isLightMode,
   isActive = true,
   activeClassName,
+  selectedMonthLabel = 'Tháng này',
   students,
   prizes,
   onUpdatePrizes,
   prizeHistory,
   onUpdateHistory,
+  studentSpins = {},
+  onUpdateStudentSpin,
+  onGoToLeaderboard,
   targetStudent,
   onChangeTargetStudent,
   onAwardStudentGrade,
@@ -124,8 +133,40 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
     prize: PrizeItem;
     remainingAfterWin: number | null;
     studentName: string;
+    spinsRemainingForStudent: number | null;
+    nextStudentInQueue: string;
     bonusAwarded: boolean;
   } | null>(null);
+
+  // Confirmed spin queue from Monthly Leaderboard
+  const queuedSpinEntries = useMemo(() => {
+    const entries = Object.entries(studentSpins)
+      .filter(([, cnt]) => typeof cnt === 'number' && cnt > 0)
+      .map(([name, cnt]) => ({ name, spins: Math.round(cnt) }));
+    return entries;
+  }, [studentSpins]);
+
+  const totalRemainingSpins = useMemo(
+    () => queuedSpinEntries.reduce((acc, item) => acc + item.spins, 0),
+    [queuedSpinEntries]
+  );
+
+  const targetStudentSpins = targetStudent ? studentSpins[targetStudent] ?? 0 : 0;
+
+  const closeWonModalAndAdvance = () => {
+    if (!wonResult) return;
+    const { spinsRemainingForStudent, nextStudentInQueue } = wonResult;
+    setWonResult(null);
+    if (spinsRemainingForStudent === 0) {
+      if (nextStudentInQueue) {
+        onChangeTargetStudent(nextStudentInQueue);
+        onNotify?.(`Chuyển sang lượt quay thưởng của ${nextStudentInQueue}!`);
+      } else {
+        onChangeTargetStudent('');
+        onNotify?.('🎉 Đã hoàn thành toàn bộ lượt quay thưởng đã xác nhận!');
+      }
+    }
+  };
 
   // Active available prizes (enabled and not out of stock)
   const availablePrizes = useMemo(
@@ -200,7 +241,7 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
     });
   };
 
-  // Deduct inventory if limited + record winner history + open Celebration Modal
+  // Deduct inventory if limited + deduct student spin count + record winner history
   const finalizePrizeWin = (wonPrize: PrizeItem) => {
     let remainingAfter: number | null = wonPrize.quantity;
     if (wonPrize.quantity !== null) {
@@ -209,6 +250,21 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
         p.id === wonPrize.id ? { ...p, quantity: remainingAfter } : p
       );
       onUpdatePrizes(updatedList);
+    }
+
+    let spinsLeftForStudent: number | null = null;
+    let nextQueuedName = '';
+
+    if (targetStudent && (studentSpins[targetStudent] || 0) > 0) {
+      const nextCount = Math.max(0, (studentSpins[targetStudent] || 0) - 1);
+      spinsLeftForStudent = nextCount;
+      onUpdateStudentSpin?.(targetStudent, nextCount);
+      if (nextCount === 0) {
+        const nextEntry = queuedSpinEntries.find(
+          (e) => e.name !== targetStudent && e.spins > 0
+        );
+        if (nextEntry) nextQueuedName = nextEntry.name;
+      }
     }
 
     const now = new Date();
@@ -234,6 +290,8 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
       prize: wonPrize,
       remainingAfterWin: remainingAfter,
       studentName: targetStudent,
+      spinsRemainingForStudent: spinsLeftForStudent,
+      nextStudentInQueue: nextQueuedName,
       bonusAwarded: false,
     });
   };
@@ -372,8 +430,20 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
     }
   }, [availablePrizes, rewardGameMode, isLightMode, isFullscreenStage, spinState]);
 
+  const canCurrentTargetSpin = (): boolean => {
+    if (!targetStudent) return true; // Open class spin
+    if (totalRemainingSpins > 0 && targetStudentSpins <= 0) {
+      onNotify?.(
+        `Em ${targetStudent} đã hết lượt quay! Hãy chọn học sinh tiếp theo trong danh sách hoặc bấm + thêm lượt.`
+      );
+      return false;
+    }
+    return true;
+  };
+
   const handleSpinWheel = () => {
     if (spinState === 'spinning' || availablePrizes.length === 0) return;
+    if (!canCurrentTargetSpin()) return;
 
     setSpinState('spinning');
     const winnerIdx = Math.floor(Math.random() * availablePrizes.length);
@@ -438,6 +508,7 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
     ) {
       return;
     }
+    if (!canCurrentTargetSpin()) return;
 
     setIsBoxAnimating(true);
     setShakingBoxIdx(boxIdx);
@@ -477,7 +548,7 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
 
       if ((e.key === 'Escape' || e.key === 'PageUp') && wonResult) {
         e.preventDefault();
-        setWonResult(null);
+        closeWonModalAndAdvance();
         return;
       }
       if (e.key === 'f' || e.key === 'F') {
@@ -490,7 +561,7 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
       if ((e.code === 'Space' || e.key === 'PageDown') && !isEditorModalOpen) {
         e.preventDefault();
         if (wonResult) {
-          setWonResult(null);
+          closeWonModalAndAdvance();
           return;
         }
         if (rewardGameMode === 'wheel') {
@@ -681,11 +752,14 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
               }`}
             >
               <option value="">-- Quay chung cả lớp --</option>
-              {students.map((st, idx) => (
-                <option key={`${st}_${idx}`} value={st}>
-                  {idx + 1}. {st}
-                </option>
-              ))}
+              {students.map((st, idx) => {
+                const sp = studentSpins[st] || 0;
+                return (
+                  <option key={`${st}_${idx}`} value={st}>
+                    {idx + 1}. {st} {sp > 0 ? `(Còn ${sp} lượt 🎁)` : ''}
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>
@@ -775,10 +849,10 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
             </div>
           )}
 
-          {/* Active Student Spotlight Banner */}
+          {/* Active Student Spotlight Banner with Confirmed Spin Counter */}
           {targetStudent && (
             <div
-              className={`mb-3 px-4 py-1.5 rounded-full border text-xs sm:text-sm font-bold flex items-center gap-2 ${
+              className={`mb-3 px-4 py-1.5 rounded-full border text-xs sm:text-sm font-bold flex items-center flex-wrap justify-center gap-2 ${
                 isLightMode && !isFullscreenStage
                   ? 'bg-amber-50 border-amber-300 text-amber-950'
                   : 'bg-amber-500/15 border-amber-400/40 text-amber-300'
@@ -786,8 +860,13 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
             >
               <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
               <span>
-                Lượt quay may mắn của: <strong className="font-display font-black uppercase">{targetStudent}</strong>
+                Lượt quay của: <strong className="font-display font-black uppercase">{targetStudent}</strong>
               </span>
+              {targetStudentSpins > 0 && (
+                <span className="px-2.5 py-0.5 rounded-full bg-tertiary text-on-tertiary font-display font-black text-xs tabular-nums">
+                  Còn {targetStudentSpins} lượt
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => onChangeTargetStudent('')}
@@ -976,8 +1055,105 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
           )}
         </div>
 
-        {/* RIGHT SIDEBAR: PRIZE INVENTORY & WINNER LOG */}
+        {/* RIGHT SIDEBAR: CONFIRMED SPIN QUEUE + PRIZE INVENTORY + WINNER LOG */}
         <div className="lg:col-span-4 flex flex-col gap-4">
+          {/* Card 0: Confirmed Spins from Monthly Leaderboard */}
+          <div
+            className={`rounded-2xl p-4 flex flex-col gap-2.5 ${
+              isLightMode ? 'deck-surface-light' : 'deck-surface-dark'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Trophy className={`w-4 h-4 ${isLightMode ? 'text-amber-600' : 'text-tertiary'}`} />
+                <h3 className="font-display font-black text-xs sm:text-sm uppercase tracking-tight">
+                  LƯỢT QUAY TỪ BXH ({totalRemainingSpins})
+                </h3>
+              </div>
+              {onGoToLeaderboard && (
+                <button
+                  type="button"
+                  onClick={onGoToLeaderboard}
+                  className={`text-xs font-bold px-2.5 py-1 rounded-lg cursor-pointer ${
+                    isLightMode
+                      ? 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                      : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                  }`}
+                >
+                  Xét từ BXH {selectedMonthLabel.split('/')[0].trim()}
+                </button>
+              )}
+            </div>
+
+            {queuedSpinEntries.length === 0 ? (
+              <div className={`text-xs py-3 text-center flex flex-col items-center gap-2 ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
+                <span>Chưa có danh sách lượt quay xác nhận từ Bảng xếp hạng.</span>
+                {onGoToLeaderboard && (
+                  <button
+                    type="button"
+                    onClick={onGoToLeaderboard}
+                    className="px-3 py-1.5 rounded-xl bg-tertiary hover:bg-amber-400 text-on-tertiary font-display font-black text-xs cursor-pointer"
+                  >
+                    🏆 Mở Bảng xếp hạng để xác nhận lượt quay
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5 max-h-[26vh] overflow-y-auto pr-1">
+                {queuedSpinEntries.map((entry) => {
+                  const isCurrentTurn = targetStudent === entry.name;
+                  return (
+                    <div
+                      key={entry.name}
+                      onClick={() => onChangeTargetStudent(entry.name)}
+                      className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        isCurrentTurn
+                          ? isLightMode
+                            ? 'bg-amber-50 border-amber-400 text-amber-950 font-black'
+                            : 'bg-amber-500/20 border-amber-400 text-amber-200 font-black'
+                          : isLightMode
+                            ? 'bg-white hover:bg-slate-50 border-slate-200 font-bold'
+                            : 'bg-dark-elevated/60 hover:bg-dark-elevated border-slate-700/80 font-bold'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {isCurrentTurn && <span>🎯</span>}
+                        <span className="truncate">{entry.name}</span>
+                      </div>
+
+                      <div
+                        className="flex items-center gap-1 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onUpdateStudentSpin?.(entry.name, entry.spins - 1)}
+                          className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer ${
+                            isLightMode ? 'bg-slate-200 text-light-ink' : 'bg-slate-800 text-dark-ink'
+                          }`}
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="px-2 py-0.5 rounded-md bg-tertiary text-on-tertiary font-display font-black tabular-nums">
+                          {entry.spins} lượt
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateStudentSpin?.(entry.name, entry.spins + 1)}
+                          className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer ${
+                            isLightMode ? 'bg-slate-200 text-light-ink' : 'bg-slate-800 text-dark-ink'
+                          }`}
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* Card 1: Teacher's Active Prize List & Stock Control */}
           <div
             className={`rounded-2xl p-4 flex flex-col gap-3 ${
@@ -1210,7 +1386,7 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
           <div className="relative w-full max-w-xl rounded-[26px] bg-gradient-to-b from-dark-surface via-dark-surface to-indigo-950 border-4 border-tertiary p-7 sm:p-8 text-center text-dark-ink shadow-2xl motion-spotlight">
             <button
               type="button"
-              onClick={() => setWonResult(null)}
+              onClick={closeWonModalAndAdvance}
               className="absolute top-4 right-4 w-9 h-9 rounded-full bg-dark-elevated hover:bg-slate-700 text-dark-muted hover:text-white flex items-center justify-center cursor-pointer border border-slate-700"
             >
               <X className="w-5 h-5" />
@@ -1271,6 +1447,26 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
               </p>
             )}
 
+            {wonResult.spinsRemainingForStudent !== null && (
+              <div className="mt-3 px-4 py-2 rounded-xl bg-indigo-950/70 border border-indigo-500/40 text-xs sm:text-sm font-bold text-indigo-200">
+                {wonResult.spinsRemainingForStudent > 0 ? (
+                  <span>
+                    🎁 Em <strong>{wonResult.studentName}</strong> vẫn còn{' '}
+                    <strong className="text-amber-300">{wonResult.spinsRemainingForStudent} lượt quay</strong> tiếp theo!
+                  </span>
+                ) : wonResult.nextStudentInQueue ? (
+                  <span>
+                    ✓ Đã hoàn thành đủ lượt! Tiếp theo đến lượt:{' '}
+                    <strong className="text-amber-300">{wonResult.nextStudentInQueue}</strong>
+                  </span>
+                ) : (
+                  <span className="text-emerald-300">
+                    ✓ Em {wonResult.studentName} đã hoàn thành đủ số lượt quay thưởng!
+                  </span>
+                )}
+              </div>
+            )}
+
             <div className="mt-6 flex items-center justify-center gap-3">
               <button
                 type="button"
@@ -1281,10 +1477,14 @@ export const PrizeWheelTab: React.FC<PrizeWheelTabProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setWonResult(null)}
+                onClick={closeWonModalAndAdvance}
                 className="px-8 py-2.5 rounded-xl bg-tertiary hover:bg-amber-400 text-on-tertiary font-display font-black text-sm sm:text-base shadow-lg cursor-pointer"
               >
-                XÁC NHẬN (SPACE)
+                {wonResult.spinsRemainingForStudent && wonResult.spinsRemainingForStudent > 0
+                  ? `QUAY TIẾP LƯỢT CÒN LẠI (SPACE)`
+                  : wonResult.nextStudentInQueue
+                    ? `TIẾP THEO: ${wonResult.nextStudentInQueue.toUpperCase()} (SPACE)`
+                    : 'XÁC NHẬN (SPACE)'}
               </button>
             </div>
           </div>

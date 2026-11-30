@@ -60,6 +60,8 @@ interface ScoreboardTabProps {
   onResetMonthScores: (monthKey: string) => void;
   canUndoStudentScore: boolean;
   onUndoStudentScore: () => void;
+  currentMonthSpins?: Record<string, number>;
+  onConfirmRewardSpins?: (spinsMap: Record<string, number>, orderedNames: string[]) => void;
   onOpenRewardSpin?: (studentName: string) => void;
   onNotify?: (msg: string) => void;
 }
@@ -141,6 +143,8 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
   onResetMonthScores,
   canUndoStudentScore,
   onUndoStudentScore,
+  currentMonthSpins = {},
+  onConfirmRewardSpins,
   onOpenRewardSpin,
   onNotify,
 }) => {
@@ -153,6 +157,12 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
   const [quickGradePreset, setQuickGradePreset] = useState<number | null>(null);
   const [activeGradeStudent, setActiveGradeStudent] = useState<string | null>(null);
   const [customGradeInput, setCustomGradeInput] = useState<string>('');
+
+  // Monthly Leaderboard -> Confirm Reward Spins Modal state
+  const [isSpinModalOpen, setIsSpinModalOpen] = useState<boolean>(false);
+  const [spinRuleMode, setSpinRuleMode] = useState<'top3' | 'top5' | 'byPoints'>('top3');
+  const [pointsThreshold, setPointsThreshold] = useState<number>(20);
+  const [draftSpins, setDraftSpins] = useState<Record<string, number>>({});
 
   const [celebrationBanner, setCelebrationBanner] = useState<{
     groupName: string;
@@ -409,6 +419,73 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
 
   const maxClassTotalPts =
     classLeaderboard.length > 0 ? Math.max(1, ...classLeaderboard.map((c) => c.totalPts)) : 1;
+
+  // Total currently confirmed spins for this class & month
+  const totalConfirmedSpins = Object.values(currentMonthSpins).reduce(
+    (acc, v) => acc + (Number(v) > 0 ? Number(v) : 0),
+    0
+  );
+
+  // Build spin map from a preset rule based on Monthly Leaderboard
+  const buildSpinsFromRule = (
+    mode: 'top3' | 'top5' | 'byPoints',
+    threshold = pointsThreshold
+  ): Record<string, number> => {
+    const next: Record<string, number> = {};
+    rankedStudents.forEach((st) => {
+      const r = getStudentRank(st.name) || 999;
+      if (mode === 'top3') {
+        if (r === 1) next[st.name] = 3;
+        else if (r === 2) next[st.name] = 2;
+        else if (r === 3) next[st.name] = 1;
+      } else if (mode === 'top5') {
+        if (r === 1) next[st.name] = 3;
+        else if (r === 2) next[st.name] = 2;
+        else if (r <= 5) next[st.name] = 1;
+      } else if (mode === 'byPoints') {
+        const safeThreshold = Math.max(1, threshold);
+        const earned = Math.floor(st.sum / safeThreshold);
+        if (earned > 0) next[st.name] = earned;
+      }
+    });
+    return next;
+  };
+
+  const openSpinAllocationModal = () => {
+    if (rankedStudents.length === 0) {
+      onNotify?.(`Chưa có học sinh nào có điểm trong ${formatMonthLabel(selectedMonth)} để xét lượt quay!`);
+      return;
+    }
+    if (totalConfirmedSpins > 0) {
+      setDraftSpins({ ...currentMonthSpins });
+    } else {
+      setSpinRuleMode('top3');
+      setDraftSpins(buildSpinsFromRule('top3', pointsThreshold));
+    }
+    setIsSpinModalOpen(true);
+  };
+
+  const applySpinPresetRule = (mode: 'top3' | 'top5' | 'byPoints', threshold = pointsThreshold) => {
+    setSpinRuleMode(mode);
+    setPointsThreshold(threshold);
+    setDraftSpins(buildSpinsFromRule(mode, threshold));
+  };
+
+  const adjustDraftStudentSpin = (studentName: string, delta: number) => {
+    setDraftSpins((prev) => {
+      const cur = prev[studentName] || 0;
+      const nextVal = Math.max(0, Math.min(20, cur + delta));
+      return { ...prev, [studentName]: nextVal };
+    });
+  };
+
+  const draftTotalSpins = rankedStudents.reduce(
+    (acc, st) => acc + Math.max(0, draftSpins[st.name] || 0),
+    0
+  );
+  const draftStudentCount = rankedStudents.filter(
+    (st) => (draftSpins[st.name] || 0) > 0
+  ).length;
 
   // Parse smart search query: supports plain search ("An" or "12") AND command ("An 9" or "12 8.5")
   const parseQuickCommand = (raw: string): { filterPart: string; gradePart: number | null } => {
@@ -998,18 +1075,32 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
+              {onConfirmRewardSpins && rankedStudents.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openSpinAllocationModal}
+                  className="px-4 py-2 rounded-xl bg-tertiary hover:bg-amber-400 text-on-tertiary font-display font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer shadow"
+                >
+                  <Gift className="w-4 h-4" />
+                  <span>
+                    {totalConfirmedSpins > 0
+                      ? `Xác nhận lượt quay (${totalConfirmedSpins} lượt)`
+                      : 'Xác nhận số lần quay thưởng'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={launchContinuousCelebration}
-                className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer shadow"
+                className="px-4 py-2 rounded-xl bg-secondary hover:bg-emerald-600 text-on-secondary font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer shadow"
               >
                 <Sparkles className="w-4 h-4 fill-current" />
-                <span>Bắn pháo hoa chúc mừng 🎆</span>
+                <span>Pháo hoa 🎆</span>
               </button>
               <button
                 type="button"
                 onClick={handleDownloadHonorBoardPng}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer shadow"
+                className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-on-primary font-black text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer shadow"
               >
                 <Download className="w-4 h-4" />
                 <span>Tải ảnh gửi nhóm lớp</span>
@@ -1249,21 +1340,38 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
             </div>
 
             {rankingScope === 'inClass' && (
-              <div className="flex items-center justify-between text-[11px] px-1">
-                <span className={`font-semibold ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
-                  Tổng điểm lớp:{' '}
-                  <strong className={isLightMode ? 'text-secondary font-black' : 'text-emerald-400 font-black'}>
-                    {formatGradeValue(activeClassStats.sum)}đ
-                  </strong>
-                  {activeClassStats.count > 0 && ` (${activeClassStats.count} lượt chấm)`}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded font-bold ${
-                    isLightMode ? 'bg-emerald-100 text-secondary' : 'bg-emerald-500/20 text-emerald-400'
-                  }`}
-                >
-                  Xếp theo Tổng điểm
-                </span>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between text-[11px] px-1">
+                  <span className={`font-semibold ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
+                    Tổng điểm lớp:{' '}
+                    <strong className={isLightMode ? 'text-secondary font-black' : 'text-emerald-400 font-black'}>
+                      {formatGradeValue(activeClassStats.sum)}đ
+                    </strong>
+                    {activeClassStats.count > 0 && ` (${activeClassStats.count} lượt chấm)`}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded font-bold ${
+                      isLightMode ? 'bg-emerald-100 text-secondary' : 'bg-emerald-500/20 text-emerald-400'
+                    }`}
+                  >
+                    Xếp theo Tổng điểm
+                  </span>
+                </div>
+
+                {onConfirmRewardSpins && rankedStudents.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={openSpinAllocationModal}
+                    className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-display font-black text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    <Gift className="w-4 h-4 shrink-0" />
+                    <span>
+                      {totalConfirmedSpins > 0
+                        ? `Đang có ${totalConfirmedSpins} lượt quay thưởng · Bấm điều chỉnh / Quay`
+                        : 'Xác nhận số lần quay thưởng từ BXH tháng'}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -1313,7 +1421,18 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                           </span>
                         </div>
 
-                        <div className="text-right shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {(currentMonthSpins[st.name] || 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenRewardSpin?.(st.name)}
+                              className="px-2 py-0.5 rounded-lg bg-tertiary hover:bg-amber-400 text-on-tertiary font-display font-black text-[11px] tabular-nums flex items-center gap-1 cursor-pointer shadow-xs"
+                              title={`Chuyển sang sân khấu quay ${currentMonthSpins[st.name]} lượt thưởng của ${st.name}`}
+                            >
+                              <Gift className="w-3 h-3" />
+                              <span>{currentMonthSpins[st.name]} lượt</span>
+                            </button>
+                          )}
                           <span
                             className={`font-display font-black tabular-nums block ${
                               rank === 1
@@ -1869,6 +1988,234 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
               >
                 Đóng
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: CONFIRM REWARD SPIN COUNTS FROM MONTHLY LEADERBOARD            */}
+      {/* ===================================================================== */}
+      {isSpinModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+          <div
+            className={`w-full max-w-2xl rounded-[26px] border-4 border-tertiary overflow-hidden shadow-2xl flex flex-col max-h-[90vh] motion-spotlight ${
+              isLightMode ? 'bg-light-surface text-light-ink' : 'bg-dark-surface text-dark-ink'
+            }`}
+          >
+            {/* Header */}
+            <div className="p-5 bg-tertiary text-on-tertiary flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <Gift className="w-7 h-7" />
+                <div>
+                  <h3 className="text-lg sm:text-xl font-display font-black uppercase">
+                    XÁC NHẬN SỐ LẦN QUAY THƯỞNG · {formatMonthLabel(selectedMonth).toUpperCase()}
+                  </h3>
+                  <p className="text-xs font-bold opacity-85">
+                    Dựa trên Bảng xếp hạng Tổng điểm của {activeClassName || 'lớp hiện tại'} · Có thể cộng/trừ từng em trước khi xác nhận
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSpinModalOpen(false)}
+                className="p-1.5 rounded-xl bg-black/10 hover:bg-black/20 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-5 overflow-y-auto flex-1 flex flex-col gap-4">
+              {/* Quick Preset Rules */}
+              <div className="flex flex-col gap-2">
+                <span className={`text-xs font-bold uppercase tracking-wider ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
+                  Chọn nhanh quy tắc cấp lượt quay:
+                </span>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => applySpinPresetRule('top3')}
+                    className={`px-3 py-1.5 rounded-xl font-display font-black cursor-pointer border ${
+                      spinRuleMode === 'top3'
+                        ? 'bg-primary text-on-primary border-primary shadow-xs'
+                        : isLightMode
+                          ? 'bg-light-canvas border-slate-300 text-light-ink hover:bg-slate-200/70'
+                          : 'bg-dark-canvas border-slate-700 text-dark-ink hover:bg-dark-elevated'
+                    }`}
+                  >
+                    🏆 Top 3 (🥇3 · 🥈2 · 🥉1 lượt)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => applySpinPresetRule('top5')}
+                    className={`px-3 py-1.5 rounded-xl font-display font-black cursor-pointer border ${
+                      spinRuleMode === 'top5'
+                        ? 'bg-primary text-on-primary border-primary shadow-xs'
+                        : isLightMode
+                          ? 'bg-light-canvas border-slate-300 text-light-ink hover:bg-slate-200/70'
+                          : 'bg-dark-canvas border-slate-700 text-dark-ink hover:bg-dark-elevated'
+                    }`}
+                  >
+                    🌟 Top 5 (🥇3 · 🥈2 · Hạng 3–5: 1 lượt)
+                  </button>
+
+                  <div
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border ${
+                      spinRuleMode === 'byPoints'
+                        ? 'bg-secondary text-on-secondary border-emerald-600'
+                        : isLightMode
+                          ? 'bg-light-canvas border-slate-300 text-light-ink'
+                          : 'bg-dark-canvas border-slate-700 text-dark-ink'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => applySpinPresetRule('byPoints', pointsThreshold)}
+                      className="font-display font-black cursor-pointer"
+                    >
+                      ⚡ Theo mốc điểm:
+                    </button>
+                    <select
+                      value={pointsThreshold}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        applySpinPresetRule('byPoints', val);
+                      }}
+                      className={`px-1.5 py-0.5 rounded font-black text-xs outline-none cursor-pointer ${
+                        isLightMode ? 'bg-white text-light-ink' : 'bg-dark-surface text-amber-300'
+                      }`}
+                    >
+                      {[10, 15, 20, 25, 30, 40, 50].map((m) => (
+                        <option key={m} value={m}>
+                          Mỗi {m}đ = 1 lượt
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setDraftSpins({})}
+                    className="px-2.5 py-1.5 rounded-xl text-rose-500 hover:bg-rose-500/10 font-bold cursor-pointer ml-auto"
+                  >
+                    Đặt về 0 hết
+                  </button>
+                </div>
+              </div>
+
+              {/* Ranked Student List with +/- Spin Controls */}
+              <div className="flex flex-col gap-1.5 max-h-[46vh] overflow-y-auto pr-1">
+                {rankedStudents.map((st) => {
+                  const rank = getStudentRank(st.name) || 1;
+                  const spins = draftSpins[st.name] || 0;
+                  return (
+                    <div
+                      key={st.name}
+                      className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs sm:text-sm ${
+                        spins > 0
+                          ? isLightMode
+                            ? 'bg-amber-50/80 border-amber-300'
+                            : 'bg-amber-500/10 border-amber-500/40'
+                          : isLightMode
+                            ? 'bg-white border-slate-200'
+                            : 'bg-dark-canvas/60 border-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 text-center font-display font-black shrink-0">
+                          {rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`}
+                        </span>
+                        <div className="min-w-0">
+                          <span className="font-bold truncate block">{st.name}</span>
+                          <span className={`text-[11px] ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
+                            Tổng điểm tháng: <strong>{formatGradeValue(st.sum)}đ</strong> ({st.grades.map(formatGradeValue).join(' + ')})
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => adjustDraftStudentSpin(st.name, -1)}
+                          disabled={spins <= 0}
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center font-black cursor-pointer disabled:opacity-30 ${
+                            isLightMode
+                              ? 'bg-slate-200 hover:bg-slate-300 text-light-ink'
+                              : 'bg-dark-elevated hover:bg-slate-700 text-dark-ink'
+                          }`}
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+
+                        <span
+                          className={`min-w-[4.5rem] px-2 py-1 rounded-lg text-center font-display font-black tabular-nums ${
+                            spins > 0
+                              ? 'bg-tertiary text-on-tertiary shadow-xs'
+                              : isLightMode
+                                ? 'bg-slate-100 text-light-muted'
+                                : 'bg-dark-elevated text-dark-muted'
+                          }`}
+                        >
+                          {spins} lượt
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => adjustDraftStudentSpin(st.name, 1)}
+                          className="w-7 h-7 rounded-lg bg-secondary hover:bg-emerald-600 text-on-secondary flex items-center justify-center font-black cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div
+              className={`px-5 py-3.5 border-t flex flex-wrap items-center justify-between gap-3 shrink-0 ${
+                isLightMode ? 'bg-light-canvas border-slate-200' : 'bg-dark-canvas/60 border-slate-800'
+              }`}
+            >
+              <span className="text-xs font-bold">
+                Tổng cộng:{' '}
+                <strong className={isLightMode ? 'text-primary text-sm' : 'text-amber-300 text-sm'}>
+                  {draftTotalSpins} lượt quay
+                </strong>{' '}
+                cho <strong>{draftStudentCount}</strong> học sinh
+              </span>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsSpinModalOpen(false)}
+                  className={`px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold cursor-pointer ${
+                    isLightMode
+                      ? 'border-slate-300 text-light-ink hover:bg-slate-200/60'
+                      : 'border-slate-700 text-dark-ink hover:bg-dark-elevated'
+                  }`}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onConfirmRewardSpins?.(
+                      draftSpins,
+                      rankedStudents.map((s) => s.name)
+                    );
+                    setIsSpinModalOpen(false);
+                  }}
+                  className="px-5 py-2 rounded-xl bg-secondary hover:bg-emerald-600 text-on-secondary font-display font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-md cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Xác nhận &amp; Mở Vòng Quay ({draftTotalSpins} lượt)</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
