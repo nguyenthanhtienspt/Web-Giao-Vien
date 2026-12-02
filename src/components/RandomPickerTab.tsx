@@ -54,6 +54,8 @@ import {
 } from '../services/exerciseImageStorage';
 import { QuestionBankModal } from './QuestionBankModal';
 import { ExerciseImageModal } from './ExerciseImageModal';
+import { MathText, containsMathFormula } from './MathText';
+import { MathToolbar } from './MathToolbar';
 
 const SpinningWheelGame = lazy(() =>
   import('./SpinningWheelGame').then((m) => ({ default: m.SpinningWheelGame }))
@@ -1021,12 +1023,12 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
             </span>
             {currentDeckExercise.imageUrl && currentDeckExercise.caption && !isPreSpinCollapsed && (
               <span className="font-display font-black text-xs sm:text-sm truncate">
-                {currentDeckExercise.caption}
+                <MathText text={currentDeckExercise.caption} />
               </span>
             )}
             {isPreSpinStage && isPreSpinCollapsed && (
               <span className="font-bold text-xs truncate opacity-90">
-                {currentDeckExercise.caption || 'Đang ẩn nội dung tạm thời'}
+                <MathText text={currentDeckExercise.caption || 'Đang ẩn nội dung tạm thời'} />
               </span>
             )}
           </div>
@@ -1191,7 +1193,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                   compact ? 'text-lg sm:text-2xl text-white' : 'text-lg sm:text-2xl'
                 } font-display font-black leading-snug py-1`}
               >
-                {currentDeckExercise.caption}
+                <MathText text={currentDeckExercise.caption} />
               </p>
             )}
 
@@ -1225,7 +1227,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                   ✓ Đáp án:
                 </span>
                 <span className={useDark ? 'text-emerald-100' : 'text-emerald-950'}>
-                  {currentDeckExercise.answer}
+                  <MathText text={currentDeckExercise.answer} />
                 </span>
               </div>
             )}
@@ -1368,6 +1370,28 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                 }`}
               />
             </div>
+
+            <MathToolbar isLightMode={!useDark} compact defaultExpanded={false} />
+
+            {(containsMathFormula(quickPromptDraft) || containsMathFormula(quickAnswerDraft)) && (
+              <div
+                className={`px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-bold flex flex-wrap items-center gap-x-3 gap-y-1 ${
+                  useDark
+                    ? 'bg-emerald-950/30 border-emerald-700/50 text-emerald-100'
+                    : 'bg-emerald-50 border-emerald-200 text-slate-900'
+                }`}
+              >
+                <span className="text-[11px] font-black uppercase text-emerald-500">
+                  Xem trước SGK:
+                </span>
+                <MathText text={quickPromptDraft} />
+                {quickAnswerDraft && (
+                  <span className="text-emerald-500">
+                    ✓ <MathText text={quickAnswerDraft} />
+                  </span>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center flex-wrap gap-2">
@@ -1525,7 +1549,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
         </div>
 
         <p className={`${compact ? 'text-base sm:text-xl text-white' : 'text-lg sm:text-2xl'} font-black font-display leading-snug`}>
-          {parsedQA.question}
+          <MathText text={parsedQA.question} />
         </p>
 
         {resolvedQuestionImage && (
@@ -1554,7 +1578,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
               ✓ Đáp án:
             </span>
             <span className={isLightMode && !compact ? 'text-emerald-900' : 'text-emerald-100'}>
-              {parsedQA.answer}
+              <MathText text={parsedQA.answer} />
             </span>
           </div>
         )}
@@ -2669,7 +2693,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
             className="w-full max-w-6xl mx-auto mb-3 px-4 py-2.5 rounded-2xl bg-slate-900/95 border border-slate-700 flex flex-wrap items-center justify-between gap-2 text-white shrink-0"
           >
             <span className="font-display font-black text-sm sm:text-base text-amber-300 truncate">
-              📌 {zoomLightbox.caption}
+              📌 <MathText text={zoomLightbox.caption} />
             </span>
             <div className="flex items-center gap-2 flex-wrap">
               {zoomLightbox.imageUrl && (
@@ -2720,7 +2744,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
           >
             {!zoomLightbox.imageUrl && (
               <p className="text-2xl sm:text-5xl font-display font-black text-slate-900 text-center leading-snug max-w-4xl">
-                {zoomLightbox.caption}
+                <MathText text={zoomLightbox.caption} />
               </p>
             )}
             {zoomLightbox.imageUrl && (

@@ -49,6 +49,8 @@ import {
   StudentActionMessage,
 } from '../services/liveQuizService';
 import { soundManager } from '../services/sound';
+import { MathText, containsMathFormula } from './MathText';
+import { MathToolbar } from './MathToolbar';
 
 interface LiveQuizTabProps {
   isLightMode: boolean;
@@ -690,27 +692,37 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
         'Hệ số điểm (1 hoặc 2)',
       ],
       [
-        'Kết quả của phép tính 2³ + 3² bằng bao nhiêu?',
-        '12',
-        '17',
-        '15',
-        '18',
+        'Tính giá trị biểu thức $\\frac{1}{2} + \\frac{3}{4}$ bằng bao nhiêu?',
+        '$\\frac{5}{4}$',
+        '$\\frac{4}{6}$',
+        '$\\frac{3}{4}$',
+        '$1$',
+        'A',
+        20,
+        1,
+      ],
+      [
+        'Nghiệm của phương trình $\\sqrt{x + 4} = 3$ là:',
+        '$x = 5$',
+        '$x = 13$',
+        '$x = 1$',
+        '$x = 9$',
+        'A',
+        25,
+        1,
+      ],
+      [
+        'Trong $\\triangle ABC$ có $\\widehat{A} = 60^\\circ, \\widehat{B} = 50^\\circ$. Số đo $\\widehat{C}$ bằng:',
+        '$60^\\circ$',
+        '$70^\\circ$',
+        '$80^\\circ$',
+        '$90^\\circ$',
         'B',
         20,
         1,
       ],
       [
-        'Trong các kim loại sau, kim loại nào dẫn điện tốt nhất?',
-        'Đồng (Cu)',
-        'Nhôm (Al)',
-        'Bạc (Ag)',
-        'Sắt (Fe)',
-        'C',
-        20,
-        1,
-      ],
-      [
-        'Tổng ba góc trong một tam giác trên mặt phẳng luôn bằng 180° — Đúng hay Sai?',
+        'Tổng ba góc trong một tam giác trên mặt phẳng luôn bằng $180^\\circ$ — Đúng hay Sai?',
         'Đúng',
         'Sai',
         '',
@@ -720,13 +732,13 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
         1,
       ],
       [
-        '[NHÂN ĐÔI ĐIỂM] Khí nào chiếm tỉ lệ thể tích lớn nhất trong không khí (~78%)?',
-        'Khí Oxygen (O₂)',
-        'Khí Nitrogen (N₂)',
-        'Khí Carbon dioxide (CO₂)',
-        'Hơi nước',
+        '[NHÂN ĐÔI ĐIỂM] Giải hệ phương trình $\\begin{cases} x + y = 5 \\\\ x - y = 1 \\end{cases}$:',
+        '$(x; y) = (2; 3)$',
+        '$(x; y) = (3; 2)$',
+        '$(x; y) = (4; 1)$',
+        '$(x; y) = (1; 4)$',
         'B',
-        25,
+        30,
         2,
       ],
     ];
@@ -752,6 +764,7 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
       ['Cột F (Đáp án đúng):', 'Ghi chữ cái A, B, C hoặc D (không phân biệt hoa/thường).'],
       ['Cột G (Thời gian):', 'Số giây đếm ngược cho câu hỏi (VD: 15, 20, 30, 45, 60). Mặc định 20 giây nếu để trống.'],
       ['Cột H (Hệ số điểm):', 'Ghi 1 = điểm chuẩn (tối đa 1000đ); ghi 2 = Nhân đôi điểm (tối đa 2000đ).'],
+      ['Ký hiệu Toán học ($...$):', 'Hỗ trợ đầy đủ công thức LaTeX trong dấu $...$ như $\\frac{a}{b}$, $\\sqrt{x}$, $\\widehat{ABC}$, $\\begin{cases}...\\end{cases}$ — hiển thị đẹp chuẩn SGK trên cả màn chiếu và điện thoại học sinh!'],
       [],
       ['Sau khi soạn xong, Thầy lưu file rồi bấm "Tải lên Excel" hoặc "Nhập Excel" trên web!'],
     ];
@@ -763,24 +776,24 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
     onNotify?.('Đã tải file mẫu Excel (Mau_De_Trac_Nghiem_Dau_Truong.xlsx)!');
   };
 
-  const SAMPLE_WORD_TEMPLATE = `Câu 1: Kết quả của phép tính 2^3 + 3^2 bằng bao nhiêu?
-A. 12
-*B. 17
-C. 15
-D. 18
+  const SAMPLE_WORD_TEMPLATE = `Câu 1: Tính giá trị biểu thức $\\frac{1}{2} + \\frac{3}{4}$?
+*A. $\\frac{5}{4}$
+B. $\\frac{4}{6}$
+C. $\\frac{3}{4}$
+D. $1$
 
-Câu 2: Trong các kim loại sau, kim loại nào dẫn điện tốt nhất?
-A. Đồng (Cu)
-B. Nhôm (Al)
-C. Bạc (Ag)
-D. Sắt (Fe)
+Câu 2: Nghiệm của phương trình $\\sqrt{x + 4} = 3$ là:
+A. $x = 1$
+B. $x = 9$
+C. $x = 5$
+D. $x = 13$
 Đáp án: C
 
-Câu 3: Tổng ba góc trong một tam giác luôn bằng bao nhiêu độ?
-A. 90°
-B. 120°
-C. 360°
-*D. 180°`;
+Câu 3: Trong $\\triangle ABC$ có $\\widehat{A} = 60^\\circ, \\widehat{B} = 50^\\circ$. Số đo $\\widehat{C}$ bằng:
+A. $60^\\circ$
+*B. $70^\\circ$
+C. $80^\\circ$
+D. $90^\\circ$`;
 
   const handleDownloadWordTextTemplate = () => {
     const blob = new Blob(['\uFEFF' + SAMPLE_WORD_TEMPLATE], {
@@ -1062,7 +1075,7 @@ C. 360°
               {countdownVal}
             </div>
             <h2 className="text-2xl sm:text-4xl font-display font-black max-w-3xl mt-2">
-              {currentQ.question}
+              <MathText text={currentQ.question} />
             </h2>
           </div>
         )}
@@ -1129,7 +1142,7 @@ C. 360°
             {/* Question Prompt + Optional White-Backed Diagram */}
             <div className="p-5 rounded-3xl bg-slate-900/90 border border-slate-800 text-center flex flex-col items-center gap-4">
               <h2 className="text-2xl sm:text-4xl font-display font-black leading-snug">
-                {currentQ.question}
+                <MathText text={currentQ.question} />
               </h2>
 
               {currentQImage && (
@@ -1203,7 +1216,7 @@ C. 360°
                       {style.shape}
                     </span>
                     <span className="text-lg sm:text-2xl font-display font-black leading-snug flex-1 text-left">
-                      {optText}
+                      <MathText text={optText} />
                     </span>
                     {phase === 'reveal' && isCorrect && (
                       <span className="px-3 py-1 rounded-full bg-white text-emerald-800 font-display font-black text-xs uppercase shrink-0">
@@ -1593,6 +1606,11 @@ C. 360°
           </div>
         </div>
 
+        {/* Sticky 1-Click Mathematical Symbol Keypad */}
+        <div className="sticky top-16 z-20">
+          <MathToolbar isLightMode={isLightMode} defaultExpanded={true} />
+        </div>
+
         {/* Fast Word / Text Importer Drawer */}
         {isWordImportOpen && (
           <div
@@ -1766,13 +1784,28 @@ C. 360°
                       ),
                     })
                   }
-                  placeholder="Nhập nội dung câu hỏi trắc nghiệm..."
+                  placeholder="Nhập nội dung câu hỏi trắc nghiệm (dùng Bàn phím Toán học ở trên để chèn phân số, căn, góc...)"
                   className={`w-full px-3.5 py-2.5 rounded-xl border font-bold text-sm sm:text-base outline-none ${
                     isLightMode
                       ? 'bg-slate-50 border-slate-300 text-light-ink'
                       : 'bg-dark-canvas border-slate-700 text-dark-ink'
                   }`}
                 />
+
+                {containsMathFormula(q.question) && (
+                  <div
+                    className={`px-3.5 py-2 rounded-xl border text-sm sm:text-base font-bold flex items-center gap-2 flex-wrap ${
+                      isLightMode
+                        ? 'bg-emerald-50/80 border-emerald-200 text-slate-900'
+                        : 'bg-emerald-950/30 border-emerald-700/50 text-emerald-100'
+                    }`}
+                  >
+                    <span className="text-[11px] font-black uppercase text-emerald-500 shrink-0">
+                      Xem trước SGK:
+                    </span>
+                    <MathText text={q.question} />
+                  </div>
+                )}
 
                 {attachedImg && (
                   <div className="relative w-44 h-28 rounded-xl bg-white border border-slate-300 p-1.5 flex items-center justify-center">
@@ -1802,7 +1835,7 @@ C. 360°
                     return (
                       <div
                         key={optIdx}
-                        className={`p-2 rounded-xl border-2 flex items-center gap-2 ${
+                        className={`p-2 rounded-xl border-2 flex flex-col gap-1.5 ${
                           isRight
                             ? 'border-emerald-500 bg-emerald-500/10'
                             : isLightMode
@@ -1810,50 +1843,61 @@ C. 360°
                               : 'border-slate-800 bg-dark-canvas/60'
                         }`}
                       >
-                        <span
-                          style={{ backgroundColor: st.barColor }}
-                          className="w-8 h-8 rounded-lg text-white flex items-center justify-center font-black text-sm shrink-0"
-                        >
-                          {st.shape}
-                        </span>
-                        <input
-                          type="text"
-                          value={q.options[optIdx] || ''}
-                          onChange={(e) => {
-                            const nextOpts = [...q.options];
-                            while (nextOpts.length < 4) nextOpts.push('');
-                            nextOpts[optIdx] = e.target.value;
-                            setEditingQuiz({
-                              ...editingQuiz,
-                              questions: editingQuiz.questions.map((item, i) =>
-                                i === qIndex ? { ...item, options: nextOpts } : item
-                              ),
-                            });
-                          }}
-                          placeholder={`Đáp án ${st.label}${optIdx >= 2 ? ' (tùy chọn)' : ''}`}
-                          className="flex-1 bg-transparent text-xs sm:text-sm font-bold outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditingQuiz({
-                              ...editingQuiz,
-                              questions: editingQuiz.questions.map((item, i) =>
-                                i === qIndex ? { ...item, correctIndex: optIdx } : item
-                              ),
-                            })
-                          }
-                          className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer shrink-0 ${
-                            isRight
-                              ? 'bg-emerald-500 text-slate-950'
-                              : isLightMode
-                                ? 'bg-slate-200 text-slate-600 hover:bg-slate-300'
-                                : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
-                          }`}
-                          title="Đánh dấu đây là đáp án đúng"
-                        >
-                          {isRight ? '✓ Đúng' : 'Chọn đúng'}
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <span
+                            style={{ backgroundColor: st.barColor }}
+                            className="w-8 h-8 rounded-lg text-white flex items-center justify-center font-black text-sm shrink-0"
+                          >
+                            {st.shape}
+                          </span>
+                          <input
+                            type="text"
+                            value={q.options[optIdx] || ''}
+                            onChange={(e) => {
+                              const nextOpts = [...q.options];
+                              while (nextOpts.length < 4) nextOpts.push('');
+                              nextOpts[optIdx] = e.target.value;
+                              setEditingQuiz({
+                                ...editingQuiz,
+                                questions: editingQuiz.questions.map((item, i) =>
+                                  i === qIndex ? { ...item, options: nextOpts } : item
+                                ),
+                              });
+                            }}
+                            placeholder={`Đáp án ${st.label}${optIdx >= 2 ? ' (tùy chọn)' : ''}`}
+                            className="flex-1 bg-transparent text-xs sm:text-sm font-bold outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingQuiz({
+                                ...editingQuiz,
+                                questions: editingQuiz.questions.map((item, i) =>
+                                  i === qIndex ? { ...item, correctIndex: optIdx } : item
+                                ),
+                              })
+                            }
+                            className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer shrink-0 ${
+                              isRight
+                                ? 'bg-emerald-500 text-slate-950'
+                                : isLightMode
+                                  ? 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                                  : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                            }`}
+                            title="Đánh dấu đây là đáp án đúng"
+                          >
+                            {isRight ? '✓ Đúng' : 'Chọn đúng'}
+                          </button>
+                        </div>
+                        {containsMathFormula(q.options[optIdx]) && (
+                          <div
+                            className={`pl-10 text-xs sm:text-sm font-bold ${
+                              isLightMode ? 'text-emerald-800' : 'text-emerald-300'
+                            }`}
+                          >
+                            <MathText text={q.options[optIdx]} />
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -2087,10 +2131,12 @@ C. 360°
               </h3>
 
               <p className={`text-xs line-clamp-2 ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
-                {qs.questions
-                  .slice(0, 2)
-                  .map((q, i) => `Câu ${i + 1}: ${q.question}`)
-                  .join(' · ')}
+                <MathText
+                  text={qs.questions
+                    .slice(0, 2)
+                    .map((q, i) => `Câu ${i + 1}: ${q.question}`)
+                    .join(' · ')}
+                />
               </p>
             </div>
 

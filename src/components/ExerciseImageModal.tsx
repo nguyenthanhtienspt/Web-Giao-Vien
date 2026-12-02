@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { ExerciseImageDeckState, ExerciseImageItem } from '../types';
 import { compressExerciseImage } from '../services/exerciseImageStorage';
+import { MathText, containsMathFormula } from './MathText';
+import { MathToolbar } from './MathToolbar';
 
 interface ExerciseImageModalProps {
   isOpen: boolean;
@@ -311,6 +313,9 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
             </label>
           </div>
 
+          {/* 1-Click Mathematical Symbol Keypad */}
+          <MathToolbar isLightMode={isLightMode} compact defaultExpanded={false} />
+
           {/* 1. Quick Add Text Exercise */}
           <form
             onSubmit={handleAddTextExercise}
@@ -354,6 +359,23 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
                 <span>Thêm bài</span>
               </button>
             </div>
+            {(containsMathFormula(textExerciseInput) || containsMathFormula(textAnswerInput)) && (
+              <div
+                className={`px-3 py-1.5 rounded-xl border text-xs sm:text-sm font-bold flex flex-wrap items-center gap-x-3 gap-y-1 ${
+                  isLightMode
+                    ? 'bg-white border-emerald-300 text-slate-900'
+                    : 'bg-slate-950/80 border-emerald-700/50 text-emerald-100'
+                }`}
+              >
+                <span className="text-[11px] uppercase font-black text-emerald-500">Xem trước:</span>
+                <MathText text={textExerciseInput} />
+                {textAnswerInput && (
+                  <span className="text-emerald-500">
+                    ✓ <MathText text={textAnswerInput} />
+                  </span>
+                )}
+              </div>
+            )}
           </form>
 
           {/* 2. Dropzone + Ctrl+V Paste + File Picker for Exercise Images */}

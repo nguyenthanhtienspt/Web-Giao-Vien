@@ -25,6 +25,8 @@ import {
   compressExerciseImage,
   exerciseImageStorage,
 } from '../services/exerciseImageStorage';
+import { MathText, containsMathFormula } from './MathText';
+import { MathToolbar } from './MathToolbar';
 
 interface QuestionBankModalProps {
   isOpen: boolean;
@@ -465,6 +467,9 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
             </div>
           </div>
 
+          {/* 1-Click Mathematical Symbol Keypad */}
+          <MathToolbar isLightMode={isLightMode} compact defaultExpanded={true} />
+
           {editorView === 'visual' ? (
             <div className="flex flex-col gap-2.5 max-h-[42vh] overflow-y-auto pr-1">
               {currentLines.length === 0 ? (
@@ -537,6 +542,26 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
                             }`}
                           />
                         </div>
+
+                        {(containsMathFormula(parsed.question) ||
+                          containsMathFormula(parsed.answer)) && (
+                          <div
+                            className={`px-2.5 py-1.5 rounded-lg border text-xs flex flex-wrap items-center gap-x-3 gap-y-1 ${
+                              isLightMode
+                                ? 'bg-indigo-50/80 border-indigo-200 text-slate-900'
+                                : 'bg-indigo-950/35 border-indigo-700/50 text-indigo-100'
+                            }`}
+                          >
+                            <span className="font-bold">
+                              <MathText text={parsed.question} />
+                            </span>
+                            {parsed.answer && (
+                              <span className="text-emerald-500 font-bold">
+                                ✓ <MathText text={parsed.answer} />
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {/* Image Attachment Slot */}

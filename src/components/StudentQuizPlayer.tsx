@@ -18,6 +18,7 @@ import {
   StudentActionMessage,
 } from '../services/liveQuizService';
 import { KAHOOT_OPTION_STYLES, PLAYER_AVATARS } from '../services/quizStorage';
+import { MathText } from './MathText';
 
 interface StudentQuizPlayerProps {
   initialPin: string;
@@ -531,7 +532,7 @@ export const StudentQuizPlayer: React.FC<StudentQuizPlayerProps> = ({
                     </span>
                   </div>
                   <p className="text-sm sm:text-base font-display font-black text-white leading-snug">
-                    {q.text}
+                    <MathText text={q.text} />
                   </p>
                   {q.imageUrl && (
                     <div className="w-full rounded-xl bg-white p-1.5 flex items-center justify-center">
@@ -559,7 +560,7 @@ export const StudentQuizPlayer: React.FC<StudentQuizPlayerProps> = ({
                           {st.shape}
                         </span>
                         <span className="font-display font-black text-sm sm:text-base leading-snug line-clamp-3">
-                          {optText}
+                          <MathText text={optText} />
                         </span>
                       </button>
                     );

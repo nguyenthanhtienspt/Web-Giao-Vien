@@ -115,6 +115,35 @@ export function detectQuestionSetForClassName(className?: string): QuestionSetKe
   return 'chung';
 }
 
+/**
+ * Find the `|` separator separating Question and Answer OUTSIDE math delimiters ($...$, \(...\))
+ * so math expressions like `$|x - 3| = 5$` are NEVER accidentally split in half!
+ */
+function findAnswerPipeOutsideMath(text: string): number {
+  let inDollar = false;
+  let inParenMath = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const prev = i > 0 ? text[i - 1] : '';
+    if (ch === '$' && prev !== '\\') {
+      inDollar = !inDollar;
+      continue;
+    }
+    if (ch === '(' && prev === '\\') {
+      inParenMath = true;
+      continue;
+    }
+    if (ch === ')' && prev === '\\') {
+      inParenMath = false;
+      continue;
+    }
+    if (ch === '|' && !inDollar && !inParenMath) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 export function parseQuestionWithAnswer(rawLine: string): {
   question: string;
   answer: string | null;
@@ -129,7 +158,7 @@ export function parseQuestionWithAnswer(rawLine: string): {
     working = working.replace(/\[img:[^\]]+\]/gi, '').trim();
   }
 
-  const pipeIdx = working.indexOf('|');
+  const pipeIdx = findAnswerPipeOutsideMath(working);
   if (pipeIdx !== -1) {
     const q = working.slice(0, pipeIdx).trim();
     const a = working.slice(pipeIdx + 1).trim();
