@@ -64,11 +64,8 @@ const DuckRaceGame = lazy(() =>
 const MarbleDropGame = lazy(() =>
   import('./MarbleDropGame').then((m) => ({ default: m.MarbleDropGame }))
 );
-const CarRaceGame = lazy(() =>
-  import('./CarRaceGame').then((m) => ({ default: m.CarRaceGame }))
-);
 
-export type PickerGameType = 'digital' | 'wheelSpin' | 'duck' | 'marble' | 'car';
+export type PickerGameType = 'digital' | 'wheelSpin' | 'duck' | 'marble';
 export type PriorityPoolFilter = 'all' | 'ungraded' | 'under2';
 
 interface RandomPickerTabProps {
@@ -123,7 +120,6 @@ const GAME_OPTIONS: { id: PickerGameType; icon: string; label: string; activeBg:
   { id: 'digital', icon: '🎰', label: 'Nhảy số', activeBg: 'bg-indigo-600 text-white' },
   { id: 'duck', icon: '🦆', label: 'Đua vịt', activeBg: 'bg-orange-500 text-slate-950' },
   { id: 'marble', icon: '🔮', label: 'Plinko', activeBg: 'bg-purple-600 text-white' },
-  { id: 'car', icon: '🏎️', label: 'Đua F1', activeBg: 'bg-red-600 text-white' },
 ];
 
 export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
@@ -2054,22 +2050,6 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
           >
             <div className="w-full">
               <MarbleDropGame
-                candidates={pickerMode === 'numbers' ? remainingNumbers : remainingCustomItems}
-                batchCount={batchCount}
-                isLightMode={isLightMode && !isGameFullscreen}
-                studentNames={customList}
-                onSelectWinners={handleWinnersFromMiniGame}
-                isGameFullscreen={isGameFullscreen}
-                onToggleFullscreen={toggleGameFullscreen}
-              />
-            </div>
-          </Suspense>
-        ) : pickerGameType === 'car' ? (
-          <Suspense
-            fallback={<div className="py-16 text-sm font-bold text-slate-400">Đang tải Đua xe F1...</div>}
-          >
-            <div className="w-full">
-              <CarRaceGame
                 candidates={pickerMode === 'numbers' ? remainingNumbers : remainingCustomItems}
                 batchCount={batchCount}
                 isLightMode={isLightMode && !isGameFullscreen}
