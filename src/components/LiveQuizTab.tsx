@@ -93,6 +93,7 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
   const [wordRawText, setWordRawText] = useState<string>('');
   const [attachingQuestionIdx, setAttachingQuestionIdx] = useState<number | null>(null);
   const excelInputRef = useRef<HTMLInputElement | null>(null);
+  const libraryExcelInputRef = useRef<HTMLInputElement | null>(null);
   const questionImageInputRef = useRef<HTMLInputElement | null>(null);
 
   // --- LIVE HOST GAME STATE ---
@@ -590,39 +591,45 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
     onNotify?.(`Đã tách tự động ${parsed.length} câu trắc nghiệm!`);
   };
 
+  const parseExcelFileToQuizQuestions = async (file: File): Promise<QuizQuestion[]> => {
+    const XLSX = await import('xlsx');
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json<(string | number)[]>(ws, { header: 1 });
+    const imported: QuizQuestion[] = [];
+
+    rows.forEach((r, idx) => {
+      if (!r || r.length < 3) return;
+      const qText = String(r[0] ?? '').trim();
+      if (!qText || (idx === 0 && /câu\s*hỏi|question/i.test(qText))) return;
+      const opts = [r[1], r[2], r[3], r[4]]
+        .map((c) => String(c ?? '').trim())
+        .filter(Boolean);
+      if (opts.length < 2) return;
+      const ansRaw = String(r[5] ?? 'A').trim().toUpperCase();
+      const ansMap: Record<string, number> = { A: 0, B: 1, C: 2, D: 3, '1': 0, '2': 1, '3': 2, '4': 3 };
+      const secRaw = parseInt(String(r[6] ?? '20'), 10);
+      const multRaw = parseInt(String(r[7] ?? '1'), 10);
+
+      imported.push({
+        id: `qq_xl_${Date.now()}_${idx}`,
+        question: qText,
+        options: opts,
+        correctIndex: ansMap[ansRaw] !== undefined ? ansMap[ansRaw] : 0,
+        timeLimit: Number.isFinite(secRaw) && secRaw >= 5 ? Math.min(120, secRaw) : 20,
+        pointsMultiplier: multRaw === 2 ? 2 : 1,
+      });
+    });
+
+    return imported;
+  };
+
   const handleImportExcelQuiz = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !editingQuiz) return;
     try {
-      const XLSX = await import('xlsx');
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json<(string | number)[]>(ws, { header: 1 });
-      const imported: QuizQuestion[] = [];
-
-      rows.forEach((r, idx) => {
-        if (!r || r.length < 3) return;
-        const qText = String(r[0] ?? '').trim();
-        if (!qText || (idx === 0 && /câu\s*hỏi|question/i.test(qText))) return;
-        const opts = [r[1], r[2], r[3], r[4]]
-          .map((c) => String(c ?? '').trim())
-          .filter(Boolean);
-        if (opts.length < 2) return;
-        const ansRaw = String(r[5] ?? 'A').trim().toUpperCase();
-        const ansMap: Record<string, number> = { A: 0, B: 1, C: 2, D: 3, '1': 0, '2': 1, '3': 2, '4': 3 };
-        const secRaw = parseInt(String(r[6] ?? '20'), 10);
-
-        imported.push({
-          id: `qq_xl_${Date.now()}_${idx}`,
-          question: qText,
-          options: opts,
-          correctIndex: ansMap[ansRaw] !== undefined ? ansMap[ansRaw] : 0,
-          timeLimit: Number.isFinite(secRaw) && secRaw >= 5 ? Math.min(120, secRaw) : 20,
-          pointsMultiplier: 1,
-        });
-      });
-
+      const imported = await parseExcelFileToQuizQuestions(file);
       if (imported.length > 0) {
         const existingNonEmpty = editingQuiz.questions.filter((q) => q.question.trim().length > 0);
         setEditingQuiz({
@@ -630,12 +637,162 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
           questions: [...existingNonEmpty, ...imported],
         });
         onNotify?.(`Đã nhập ${imported.length} câu hỏi từ file Excel!`);
+      } else {
+        onNotify?.('Không tìm thấy câu hỏi hợp lệ trong file Excel. Thầy hãy tải File mẫu để xem cấu trúc cột nhé!');
       }
     } catch {
       onNotify?.('Không thể đọc file Excel. Vui lòng kiểm tra lại định dạng!');
     } finally {
       if (excelInputRef.current) excelInputRef.current.value = '';
     }
+  };
+
+  const handleQuickUploadExcelFromLibrary = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const imported = await parseExcelFileToQuizQuestions(file);
+      if (imported.length === 0) {
+        onNotify?.('File Excel chưa có câu hỏi hợp lệ. Thầy bấm "Tải file mẫu Excel" để xem đúng mẫu cột nhé!');
+        return;
+      }
+      const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      const detectedGrade = detectQuestionSetForClassName(activeClassName);
+      setEditingQuiz({
+        id: `quiz_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: cleanName || `Bộ đề nhập từ Excel (${imported.length} câu)`,
+        gradeKey: detectedGrade,
+        questions: imported,
+        updatedAt: Date.now(),
+      });
+      setViewMode('editor');
+      onNotify?.(`Đã tải lên ${imported.length} câu hỏi! Thầy kiểm tra lại rồi bấm "Lưu bộ đề".`);
+    } catch {
+      onNotify?.('Không thể đọc file Excel. Vui lòng kiểm tra lại định dạng (.xlsx / .xls / .csv)!');
+    } finally {
+      if (libraryExcelInputRef.current) libraryExcelInputRef.current.value = '';
+    }
+  };
+
+  const handleDownloadQuizExcelTemplate = async () => {
+    const XLSX = await import('xlsx');
+    const wb = XLSX.utils.book_new();
+
+    const sampleRows = [
+      [
+        'Câu hỏi',
+        'Đáp án A',
+        'Đáp án B',
+        'Đáp án C',
+        'Đáp án D',
+        'Đáp án đúng (A/B/C/D)',
+        'Thời gian (giây)',
+        'Hệ số điểm (1 hoặc 2)',
+      ],
+      [
+        'Kết quả của phép tính 2³ + 3² bằng bao nhiêu?',
+        '12',
+        '17',
+        '15',
+        '18',
+        'B',
+        20,
+        1,
+      ],
+      [
+        'Trong các kim loại sau, kim loại nào dẫn điện tốt nhất?',
+        'Đồng (Cu)',
+        'Nhôm (Al)',
+        'Bạc (Ag)',
+        'Sắt (Fe)',
+        'C',
+        20,
+        1,
+      ],
+      [
+        'Tổng ba góc trong một tam giác trên mặt phẳng luôn bằng 180° — Đúng hay Sai?',
+        'Đúng',
+        'Sai',
+        '',
+        '',
+        'A',
+        15,
+        1,
+      ],
+      [
+        '[NHÂN ĐÔI ĐIỂM] Khí nào chiếm tỉ lệ thể tích lớn nhất trong không khí (~78%)?',
+        'Khí Oxygen (O₂)',
+        'Khí Nitrogen (N₂)',
+        'Khí Carbon dioxide (CO₂)',
+        'Hơi nước',
+        'B',
+        25,
+        2,
+      ],
+    ];
+
+    const wsData = XLSX.utils.aoa_to_sheet(sampleRows);
+    wsData['!cols'] = [
+      { wch: 56 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 16 },
+      { wch: 22 },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsData, 'De_Trac_Nghiem');
+
+    const guideRows = [
+      ['HƯỚNG DẪN SOẠN FILE EXCEL ĐẤU TRƯỜNG TRẮC NGHIỆM (KAHOOT QR)'],
+      [],
+      ['Cột A (Câu hỏi):', 'Nội dung câu hỏi hiển thị trên màn chiếu và điện thoại học sinh.'],
+      ['Cột B - E (Đáp án A, B, C, D):', 'Nhập 2 đến 4 đáp án. Nếu câu Đúng/Sai chỉ cần điền cột B và C, để trống D và E.'],
+      ['Cột F (Đáp án đúng):', 'Ghi chữ cái A, B, C hoặc D (không phân biệt hoa/thường).'],
+      ['Cột G (Thời gian):', 'Số giây đếm ngược cho câu hỏi (VD: 15, 20, 30, 45, 60). Mặc định 20 giây nếu để trống.'],
+      ['Cột H (Hệ số điểm):', 'Ghi 1 = điểm chuẩn (tối đa 1000đ); ghi 2 = Nhân đôi điểm (tối đa 2000đ).'],
+      [],
+      ['Sau khi soạn xong, Thầy lưu file rồi bấm "Tải lên Excel" hoặc "Nhập Excel" trên web!'],
+    ];
+    const wsGuide = XLSX.utils.aoa_to_sheet(guideRows);
+    wsGuide['!cols'] = [{ wch: 34 }, { wch: 76 }];
+    XLSX.utils.book_append_sheet(wb, wsGuide, 'Huong_Dan');
+
+    XLSX.writeFile(wb, 'Mau_De_Trac_Nghiem_Dau_Truong.xlsx');
+    onNotify?.('Đã tải file mẫu Excel (Mau_De_Trac_Nghiem_Dau_Truong.xlsx)!');
+  };
+
+  const SAMPLE_WORD_TEMPLATE = `Câu 1: Kết quả của phép tính 2^3 + 3^2 bằng bao nhiêu?
+A. 12
+*B. 17
+C. 15
+D. 18
+
+Câu 2: Trong các kim loại sau, kim loại nào dẫn điện tốt nhất?
+A. Đồng (Cu)
+B. Nhôm (Al)
+C. Bạc (Ag)
+D. Sắt (Fe)
+Đáp án: C
+
+Câu 3: Tổng ba góc trong một tam giác luôn bằng bao nhiêu độ?
+A. 90°
+B. 120°
+C. 360°
+*D. 180°`;
+
+  const handleDownloadWordTextTemplate = () => {
+    const blob = new Blob(['\uFEFF' + SAMPLE_WORD_TEMPLATE], {
+      type: 'text/plain;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Mau_De_Trac_Nghiem_Word.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify?.('Đã tải file mẫu văn bản Word/Text (Mau_De_Trac_Nghiem_Word.txt)!');
   };
 
   // --- POST-GAME GRADEBOOK & REWARD INTEGRATION ---
@@ -1393,6 +1550,16 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
 
             <button
               type="button"
+              onClick={handleDownloadQuizExcelTemplate}
+              className="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-500 border border-amber-500/40 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+              title="Tải file Excel mẫu chuẩn 8 cột để soạn đề rồi tải lên"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>File mẫu Excel</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => excelInputRef.current?.click()}
               className="px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-500 border border-emerald-500/30 text-xs font-black flex items-center gap-1.5 cursor-pointer"
             >
@@ -1456,7 +1623,24 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
                   : 'bg-slate-950 border-slate-700 text-white'
               }`}
             />
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleDownloadWordTextTemplate}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-500 border border-amber-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Tải file mẫu Word (.txt)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWordRawText(SAMPLE_WORD_TEMPLATE)}
+                  className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold cursor-pointer border border-indigo-400/30"
+                >
+                  Điền thử đề mẫu
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={handleImportWordQuestions}
@@ -1790,7 +1974,35 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={handleDownloadQuizExcelTemplate}
+            className={`px-3 py-2 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer ${
+              isLightMode
+                ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                : 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+            }`}
+            title="Tải file Excel mẫu có sẵn hướng dẫn để Thầy nhập câu hỏi rồi tải lên"
+          >
+            <Download className="w-4 h-4" />
+            <span>Tải file mẫu Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => libraryExcelInputRef.current?.click()}
+            className={`px-3 py-2 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer ${
+              isLightMode
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+            }`}
+            title="Tải lên file Excel đề trắc nghiệm để tạo nhanh bộ đề mới"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Tải lên Excel</span>
+          </button>
+
           {onOpenStudentSimulator && (
             <button
               type="button"
@@ -1812,8 +2024,16 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
             className="px-4 py-2 rounded-xl bg-secondary hover:bg-emerald-600 text-on-secondary font-display font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-sm cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Tạo bộ đề trắc nghiệm mới</span>
+            <span>+ Tạo bộ đề mới</span>
           </button>
+
+          <input
+            ref={libraryExcelInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="hidden"
+            onChange={handleQuickUploadExcelFromLibrary}
+          />
         </div>
       </div>
 

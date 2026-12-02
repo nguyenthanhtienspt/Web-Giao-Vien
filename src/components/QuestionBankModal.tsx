@@ -11,6 +11,7 @@ import {
   List,
   FileText,
   Plus,
+  Download,
 } from 'lucide-react';
 import {
   QuestionBankState,
@@ -169,6 +170,21 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
     updateLinesArray([...currentLines, `Câu ${nextNum}: Nhập nội dung câu hỏi...`]);
   };
 
+  const handleDownloadQuestionTemplate = async () => {
+    const XLSX = await import('xlsx');
+    const wb = XLSX.utils.book_new();
+    const rows = [
+      ['Câu hỏi kiểm tra bài cũ', 'Đáp án gợi ý (Tùy chọn - để ẩn trên màn chiếu)'],
+      ['Câu 1: Phát biểu định luật Ôm và viết hệ thức?', 'I = U / R'],
+      ['Câu 2: Nêu công thức tính diện tích hình tam giác?', 'S = (a × h) / 2'],
+      ['Câu 3: Nêu ý nghĩa lịch sử của chiến thắng Bạch Đằng năm 938?', 'Chấm dứt hơn 1000 năm Bắc thuộc, mở ra thời kỳ độc lập tự chủ.'],
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [{ wch: 56 }, { wch: 52 }];
+    XLSX.utils.book_append_sheet(wb, ws, 'Ngan_Hang_Cau_Hoi');
+    XLSX.writeFile(wb, 'Mau_Ngan_Hang_Cau_Hoi.xlsx');
+  };
+
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -183,9 +199,10 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
         const sheet = wb.Sheets[wb.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json<(string | number)[]>(sheet, { header: 1 });
         const extracted: string[] = [];
-        rows.forEach((r) => {
+        rows.forEach((r, idx) => {
           const cells = (r || []).map((c) => String(c ?? '').trim()).filter(Boolean);
           if (cells.length === 0) return;
+          if (idx === 0 && /^(câu\s*hỏi|question|stt)/i.test(cells[0])) return;
           if (cells.length >= 2) {
             extracted.push(`${cells[0]} | ${cells.slice(1).join(' - ')}`);
           } else if (cells[0].length > 3) {
@@ -405,6 +422,16 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
               >
                 <ImagePlus className="w-3.5 h-3.5" />
                 <span>+ Thêm câu hỏi bằng ảnh</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadQuestionTemplate}
+                className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 border border-amber-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                title="Tải file Excel mẫu 2 cột (Câu hỏi | Đáp án)"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>File mẫu Excel</span>
               </button>
 
               <button
