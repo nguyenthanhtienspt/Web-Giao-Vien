@@ -7,8 +7,10 @@ import {
   PrizeItem,
   PrizeHistoryEntry,
   ExerciseImageItem,
+  QuizSet,
 } from '../types';
 import { exerciseImageStorage } from './exerciseImageStorage';
+import { quizStorage } from './quizStorage';
 
 export const SCORE_GROUP_PALETTES = [
   { color: 'border-blue-500', badgeColor: 'bg-blue-600' },
@@ -323,6 +325,29 @@ export function flattenQuestionSetsForCloud(
     });
   }
 
+  // Sync Multiple-Choice Live Quiz Sets (Kahoot mode) + their attached question images
+  const quizSets = quizStorage.getQuizSets();
+  quizSets.forEach((qs) => {
+    qs.questions.forEach((qq) => {
+      if (
+        qq.imageRef &&
+        !qq.imageRef.startsWith('http://') &&
+        !qq.imageRef.startsWith('https://') &&
+        !qq.imageRef.startsWith('data:')
+      ) {
+        const dUrl = storedMap[qq.imageRef];
+        if (dUrl && dUrl.length <= MAX_CLOUD_CELL_IMAGE_CHARS && !referencedImageIds.has(qq.imageRef)) {
+          referencedImageIds.add(qq.imageRef);
+          lines.push(`[anh_bt] ${qq.imageRef} | ${dUrl}`);
+        }
+      }
+    });
+    const serialized = JSON.stringify(qs);
+    if (serialized.length <= MAX_CLOUD_CELL_IMAGE_CHARS) {
+      lines.push(`[bo_trac_nghiem] ${serialized}`);
+    }
+  });
+
   return lines;
 }
 
@@ -339,12 +364,26 @@ export function parseCloudQuestionsAndPrizes(lines: string[]): {
   };
   const parsedPrizes: PrizeItem[] = [];
   const cloudDeckItems: ExerciseImageItem[] = [];
+  const cloudQuizSets: QuizSet[] = [];
   let cloudDeckCfg: { enabled?: boolean; autoAdvance?: boolean; activeIndex?: number } | null =
     null;
 
   lines.forEach((raw, idx) => {
     const trimmed = String(raw || '').trim();
     if (!trimmed) return;
+
+    const quizSetMatch = trimmed.match(/^\[bo_trac_nghiem\]\s*(\{.+)$/i);
+    if (quizSetMatch) {
+      try {
+        const qs = JSON.parse(quizSetMatch[1].trim()) as QuizSet;
+        if (qs && qs.id && Array.isArray(qs.questions)) {
+          cloudQuizSets.push(qs);
+        }
+      } catch {
+        // Ignore malformed quiz set JSON
+      }
+      return;
+    }
 
     const qImgMatch = trimmed.match(/^\[anh_bt\]\s*([^|]+)\|\s*(.+)$/i);
     if (qImgMatch) {
@@ -453,6 +492,10 @@ export function parseCloudQuestionsAndPrizes(lines: string[]): {
       activeIndex: typeof cfg.activeIndex === 'number' ? cfg.activeIndex : 0,
       items: cloudDeckItems,
     });
+  }
+
+  if (cloudQuizSets.length > 0) {
+    quizStorage.saveQuizSets(cloudQuizSets);
   }
 
   return {

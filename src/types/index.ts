@@ -2,7 +2,7 @@
  * Shared types for Classroom Projector Assistant
  */
 
-export type TabId = 'random' | 'groups' | 'timer' | 'scores' | 'rewards';
+export type TabId = 'random' | 'groups' | 'timer' | 'scores' | 'rewards' | 'quiz';
 
 export interface PrizeItem {
   id: string;
@@ -91,4 +91,27 @@ export interface ExerciseImageDeckState {
   autoAdvance: boolean;
   activeIndex: number;
   items: ExerciseImageItem[];
+}
+
+export interface QuizQuestion {
+  id: string;
+  question: string;
+  /** Optional image reference (stored in exerciseImageStorage or https:// URL) */
+  imageRef?: string;
+  /** 2 to 4 answer options */
+  options: string[];
+  /** 0-based index of the correct option */
+  correctIndex: number;
+  /** Countdown duration in seconds (e.g. 15, 20, 30, 60) */
+  timeLimit: number;
+  /** 1 = Standard (1000 max), 2 = Double Points (2000 max) */
+  pointsMultiplier: 1 | 2;
+}
+
+export interface QuizSet {
+  id: string;
+  title: string;
+  gradeKey: 'chung' | 'khoi6' | 'khoi7' | 'khoi8' | 'khoi9';
+  questions: QuizQuestion[];
+  updatedAt: number;
 }

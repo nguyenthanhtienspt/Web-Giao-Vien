@@ -48,6 +48,12 @@ const GoogleSheetModal = lazy(() =>
 const PrizeWheelTab = lazy(() =>
   import('./components/PrizeWheelTab').then((m) => ({ default: m.PrizeWheelTab }))
 );
+const LiveQuizTab = lazy(() =>
+  import('./components/LiveQuizTab').then((m) => ({ default: m.LiveQuizTab }))
+);
+const StudentQuizPlayer = lazy(() =>
+  import('./components/StudentQuizPlayer').then((m) => ({ default: m.StudentQuizPlayer }))
+);
 
 interface StudentUndoSnapshot {
   scores: ClassMonthlyStudentScores;
@@ -55,6 +61,17 @@ interface StudentUndoSnapshot {
 }
 
 export default function App() {
+  // Detect Student Mobile Quiz Player URL (?quiz=123456) immediately on load!
+  const [studentPlayerMode, setStudentPlayerMode] = useState<{ active: boolean; pin: string }>(() => {
+    if (typeof window === 'undefined') return { active: false, pin: '' };
+    const params = new URLSearchParams(window.location.search);
+    const quizPin = params.get('quiz');
+    if (quizPin !== null) {
+      return { active: true, pin: quizPin.trim() };
+    }
+    return { active: false, pin: '' };
+  });
+
   const [savedClasses, setSavedClasses] = useState<SavedClass[]>(() => classStorage.getClasses());
   const [activeClass, setActiveClass] = useState<SavedClass | null>(() => {
     const classes = classStorage.getClasses();
@@ -157,6 +174,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (studentPlayerMode.active) return;
     if (googleSheetSync.isReadyForSync()) {
       setSheetSyncStatus('syncing');
       googleSheetSync.pullFromSheet().then((res) => {
@@ -264,6 +282,73 @@ export default function App() {
     classroomStateStorage.saveMonthlyScoresForClass(activeClassId, nextAllMonths);
     classroomStateStorage.saveMonthlyGradeDatesForClass(activeClassId, nextAllDates);
     scheduleBackgroundSheetPush();
+  };
+
+  // Batch-add individual grades atomically (e.g. from Live Kahoot Quiz results!)
+  const handleBatchAddStudentGrades = (
+    entries: { studentName: string; grade: number }[],
+    monthKey: string = selectedMonth
+  ) => {
+    if (entries.length === 0) return;
+    setStudentScoreUndoStack((prev) => [
+      ...prev.slice(-29),
+      { scores: monthlyScores, dates: monthlyGradeDates },
+    ]);
+
+    const monthRecord = { ...(monthlyScores[monthKey] || {}) };
+    const dateRecord = { ...(monthlyGradeDates[monthKey] || {}) };
+    const todayStr = getTodayShortLabel();
+
+    entries.forEach(({ studentName, grade }) => {
+      const cleanGrade = Math.round(Math.max(0, Math.min(10, grade)) * 100) / 100;
+      const existingGrades = [...(monthRecord[studentName] || [])];
+      const existingDates = [...(dateRecord[studentName] || [])];
+      while (existingDates.length < existingGrades.length) {
+        existingDates.push('');
+      }
+      monthRecord[studentName] = [...existingGrades, cleanGrade];
+      dateRecord[studentName] = [...existingDates, todayStr];
+    });
+
+    const nextAllMonths: ClassMonthlyStudentScores = {
+      ...monthlyScores,
+      [monthKey]: monthRecord,
+    };
+    const nextAllDates: ClassMonthlyGradeDates = {
+      ...monthlyGradeDates,
+      [monthKey]: dateRecord,
+    };
+
+    setMonthlyScores(nextAllMonths);
+    setMonthlyGradeDates(nextAllDates);
+    classroomStateStorage.saveMonthlyScoresForClass(activeClassId, nextAllMonths);
+    classroomStateStorage.saveMonthlyGradeDatesForClass(activeClassId, nextAllDates);
+    scheduleBackgroundSheetPush();
+  };
+
+  // Grant bonus reward spins to top Kahoot finishers
+  const handleGrantBonusSpinsFromQuiz = (bonuses: Record<string, number>) => {
+    const currentMonthMap = { ...(monthlyRewardSpins[selectedMonth] || {}) };
+    let firstWinner = '';
+    let totalAdded = 0;
+
+    Object.entries(bonuses).forEach(([studentName, addCount]) => {
+      const n = Math.max(0, Math.round(addCount));
+      if (n <= 0) return;
+      if (!firstWinner) firstWinner = studentName;
+      currentMonthMap[studentName] = (currentMonthMap[studentName] || 0) + n;
+      totalAdded += n;
+    });
+
+    const nextAll: ClassMonthlyRewardSpins = {
+      ...monthlyRewardSpins,
+      [selectedMonth]: currentMonthMap,
+    };
+    setMonthlyRewardSpins(nextAll);
+    classroomStateStorage.saveMonthlyRewardSpinsForClass(activeClassId, nextAll);
+    if (firstWinner) setRewardTargetStudent(firstWinner);
+    scheduleBackgroundSheetPush();
+    showToast(`🎁 Đã cộng thêm ${totalAdded} lượt Quay Thưởng cho Top 3 Đấu Trường!`);
   };
 
   // Replace the most recently added grade for a student (prevents accidental double-grading on same turn)
@@ -541,6 +626,7 @@ export default function App() {
       if (e.key === '3') setActiveTab('timer');
       if (e.key === '4') setActiveTab('scores');
       if (e.key === '5') setActiveTab('rewards');
+      if (e.key === '6') setActiveTab('quiz');
       if (e.key === 'F11') {
         e.preventDefault();
         toggleFullscreen();
@@ -550,6 +636,29 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  // Render full-screen Mobile Student Player if opened via QR Code (?quiz=PIN) or Simulator
+  if (studentPlayerMode.active) {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center font-display font-black">
+            Đang kết nối Đấu trường Trắc nghiệm...
+          </div>
+        }
+      >
+        <StudentQuizPlayer
+          initialPin={studentPlayerMode.pin}
+          onExitPlayerMode={() => {
+            setStudentPlayerMode({ active: false, pin: '' });
+            if (window.location.search.includes('quiz=')) {
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <div
@@ -699,6 +808,33 @@ export default function App() {
             />
           </Suspense>
         </div>
+
+        <div className={activeTab === 'quiz' ? 'flex-1 flex flex-col' : 'hidden'}>
+          <Suspense
+            fallback={
+              <div className="py-16 text-center text-sm font-bold text-slate-400">
+                Đang tải Đấu trường Trắc nghiệm QR...
+              </div>
+            }
+          >
+            <LiveQuizTab
+              isLightMode={isLightMode}
+              isActive={activeTab === 'quiz'}
+              activeClassName={activeClass?.name}
+              students={customList}
+              selectedMonthLabel={formatMonthLabel(selectedMonth)}
+              onBatchAwardStudentGrades={(entries) =>
+                handleBatchAddStudentGrades(entries, selectedMonth)
+              }
+              onGrantTopSpins={handleGrantBonusSpinsFromQuiz}
+              onOpenStudentSimulator={(pin) => {
+                setStudentPlayerMode({ active: true, pin: pin || '' });
+              }}
+              onQuizSetsChanged={scheduleBackgroundSheetPush}
+              onNotify={showToast}
+            />
+          </Suspense>
+        </div>
       </main>
 
       {/* Floating Mini-Timer when teacher is on another tab */}
@@ -783,7 +919,7 @@ export default function App() {
                     : 'bg-dark-elevated text-dark-ink border border-slate-700'
                 }`}
               >
-                1–5
+                1–6
               </kbd>{' '}
               chuyển thẻ ·{' '}
               <kbd

@@ -1,0 +1,1891 @@
+import React, { useState, useEffect, useRef } from 'react';
+import QRCode from 'qrcode';
+import confetti from 'canvas-confetti';
+import {
+  Zap,
+  Plus,
+  Play,
+  Edit3,
+  Trash2,
+  Check,
+  X,
+  Users,
+  Trophy,
+  Flame,
+  Clock,
+  FileText,
+  FileSpreadsheet,
+  ImagePlus,
+  Copy,
+  ExternalLink,
+  Smartphone,
+  Award,
+  Gift,
+  Download,
+  ArrowRight,
+  ZoomIn,
+  Volume2,
+} from 'lucide-react';
+import { QuizQuestion, QuizSet } from '../types';
+import {
+  quizStorage,
+  KAHOOT_OPTION_STYLES,
+  parseBulkMultipleChoiceText,
+} from '../services/quizStorage';
+import {
+  QUESTION_SET_LABELS,
+  QuestionSetKey,
+  detectQuestionSetForClassName,
+} from '../services/classroomStateStorage';
+import {
+  exerciseImageStorage,
+  compressExerciseImage,
+} from '../services/exerciseImageStorage';
+import {
+  connectHostWithFailover,
+  calculateKahootScore,
+  LiveQuizRoomState,
+  LiveQuizPlayerSummary,
+  StudentActionMessage,
+} from '../services/liveQuizService';
+import { soundManager } from '../services/sound';
+
+interface LiveQuizTabProps {
+  isLightMode: boolean;
+  isActive?: boolean;
+  activeClassName?: string;
+  students: string[];
+  selectedMonthLabel?: string;
+  onBatchAwardStudentGrades?: (entries: { studentName: string; grade: number }[]) => void;
+  onGrantTopSpins?: (bonuses: Record<string, number>) => void;
+  onOpenStudentSimulator?: (pin?: string) => void;
+  onQuizSetsChanged?: () => void;
+  onNotify?: (msg: string) => void;
+}
+
+interface InternalPlayerRecord extends LiveQuizPlayerSummary {
+  answersByQuestion: Record<
+    number,
+    { choiceIndex: number; elapsedMs: number; pointsEarned: number; isCorrect: boolean }
+  >;
+}
+
+export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
+  isLightMode,
+  isActive = true,
+  activeClassName,
+  students,
+  selectedMonthLabel = 'Tháng này',
+  onBatchAwardStudentGrades,
+  onGrantTopSpins,
+  onOpenStudentSimulator,
+  onQuizSetsChanged,
+  onNotify,
+}) => {
+  const [quizSets, setQuizSets] = useState<QuizSet[]>(() => quizStorage.getQuizSets());
+  const [viewMode, setViewMode] = useState<'library' | 'editor' | 'live'>('library');
+  const [gradeFilter, setGradeFilter] = useState<'all' | QuestionSetKey>('all');
+  const [, setImgTick] = useState(0);
+
+  // --- QUIZ EDITOR STATE ---
+  const [editingQuiz, setEditingQuiz] = useState<QuizSet | null>(null);
+  const [isWordImportOpen, setIsWordImportOpen] = useState<boolean>(false);
+  const [wordRawText, setWordRawText] = useState<string>('');
+  const [attachingQuestionIdx, setAttachingQuestionIdx] = useState<number | null>(null);
+  const excelInputRef = useRef<HTMLInputElement | null>(null);
+  const questionImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  // --- LIVE HOST GAME STATE ---
+  const [activeQuiz, setActiveQuiz] = useState<QuizSet | null>(null);
+  const [roomPin, setRoomPin] = useState<string>('');
+  const [brokerLabel, setBrokerLabel] = useState<string>('');
+  const [hostNetStatus, setHostNetStatus] = useState<
+    'connecting' | 'connected' | 'reconnecting' | 'error'
+  >('connecting');
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [isQrZoomed, setIsQrZoomed] = useState<boolean>(false);
+  const [allowCustomName, setAllowCustomName] = useState<boolean>(students.length === 0);
+
+  const [phase, setPhase] = useState<
+    'lobby' | 'countdown' | 'question' | 'reveal' | 'leaderboard' | 'podium'
+  >('lobby');
+  const [questionIdx, setQuestionIdx] = useState<number>(0);
+  const [countdownVal, setCountdownVal] = useState<number>(3);
+  const [questionTimeLeft, setQuestionTimeLeft] = useState<number>(20);
+  const [players, setPlayers] = useState<InternalPlayerRecord[]>([]);
+  const [gradesPushedDone, setGradesPushedDone] = useState<boolean>(false);
+  const [spinsGrantedDone, setSpinsGrantedDone] = useState<boolean>(false);
+  const [zoomedDiagramUrl, setZoomedDiagramUrl] = useState<string | null>(null);
+
+  // Refs so MQTT callbacks always read fresh state without re-subscribing
+  const hostConnRef = useRef<Awaited<ReturnType<typeof connectHostWithFailover>> | null>(null);
+  const phaseRef = useRef(phase);
+  const questionIdxRef = useRef(questionIdx);
+  const activeQuizRef = useRef(activeQuiz);
+  const playersRef = useRef(players);
+  const allowCustomNameRef = useRef(allowCustomName);
+  const questionStartWallMsRef = useRef<number>(0);
+
+  phaseRef.current = phase;
+  questionIdxRef.current = questionIdx;
+  activeQuizRef.current = activeQuiz;
+  playersRef.current = players;
+  allowCustomNameRef.current = allowCustomName;
+
+  useEffect(() => {
+    return exerciseImageStorage.subscribe(() => setImgTick((t) => t + 1));
+  }, []);
+
+  // Cleanup MQTT host room if component unmounts
+  useEffect(() => {
+    return () => {
+      hostConnRef.current?.destroy();
+      hostConnRef.current = null;
+    };
+  }, []);
+
+  // Reload quiz sets when synced from Google Sheet
+  useEffect(() => {
+    setQuizSets(quizStorage.getQuizSets());
+  }, [activeClassName]);
+
+  const persistQuizSets = (next: QuizSet[]) => {
+    setQuizSets(next);
+    quizStorage.saveQuizSets(next);
+    onQuizSetsChanged?.();
+  };
+
+  // Build & broadcast public room state to all connected student phones
+  const broadcastRoomState = (
+    overridePhase = phaseRef.current,
+    overrideQIdx = questionIdxRef.current,
+    overridePlayers = playersRef.current,
+    overrideAllowCustom = allowCustomNameRef.current
+  ) => {
+    const conn = hostConnRef.current;
+    const quiz = activeQuizRef.current;
+    if (!conn || !quiz) return;
+
+    const q = quiz.questions[overrideQIdx];
+    let publicQuestion: LiveQuizRoomState['currentQuestion'] = undefined;
+
+    if (q && (overridePhase === 'question' || overridePhase === 'reveal')) {
+      const resolvedImg = exerciseImageStorage.resolveImageRef(q.imageRef);
+      // Only include inline image in MQTT state if <= 30KB so mobile packets stay fast
+      const mobileSafeImg =
+        resolvedImg && resolvedImg.length <= 30000 ? resolvedImg : undefined;
+
+      publicQuestion = {
+        text: q.question,
+        imageUrl: mobileSafeImg,
+        options: q.options,
+        timeLimit: q.timeLimit,
+        pointsMultiplier: q.pointsMultiplier,
+        ...(overridePhase === 'reveal' ? { correctIndex: q.correctIndex } : {}),
+      };
+    }
+
+    const statePayload: LiveQuizRoomState = {
+      pin: conn.pin,
+      quizTitle: quiz.title,
+      className: activeClassName || 'Lớp học',
+      classRoster: students,
+      allowCustomName: overrideAllowCustom,
+      phase: overridePhase,
+      questionIndex: overrideQIdx,
+      totalQuestions: quiz.questions.length,
+      currentQuestion: publicQuestion,
+      players: overridePlayers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        avatar: p.avatar,
+        score: p.score,
+        streak: p.streak,
+        correctCount: p.correctCount,
+        lastDelta: p.lastDelta,
+        lastCorrect: p.lastCorrect,
+        answeredCurrent: Boolean(p.answersByQuestion[overrideQIdx]),
+        lastChoiceIndex: p.answersByQuestion[overrideQIdx]?.choiceIndex ?? null,
+      })),
+      updatedAt: Date.now(),
+    };
+
+    conn.publishState(statePayload);
+  };
+
+  // Handle incoming JOIN & ANSWER messages from student phones
+  const handleStudentAction = (msg: StudentActionMessage) => {
+    if (msg.type === 'JOIN') {
+      const cleanName = msg.name.trim().slice(0, 36);
+      if (!cleanName) return;
+
+      setPlayers((prev) => {
+        const existingIdx = prev.findIndex((p) => p.id === msg.playerId);
+        let next: InternalPlayerRecord[];
+        if (existingIdx !== -1) {
+          next = prev.map((p, i) =>
+            i === existingIdx ? { ...p, name: cleanName, avatar: msg.avatar || p.avatar } : p
+          );
+        } else {
+          soundManager.playPointAdd();
+          next = [
+            ...prev,
+            {
+              id: msg.playerId,
+              name: cleanName,
+              avatar: msg.avatar || '🦊',
+              score: 0,
+              streak: 0,
+              correctCount: 0,
+              lastDelta: 0,
+              lastCorrect: null,
+              answeredCurrent: false,
+              answersByQuestion: {},
+            },
+          ];
+        }
+        playersRef.current = next;
+        broadcastRoomState(phaseRef.current, questionIdxRef.current, next);
+        return next;
+      });
+      return;
+    }
+
+    if (msg.type === 'ANSWER') {
+      if (phaseRef.current !== 'question') return;
+      const curQIdx = questionIdxRef.current;
+      if (msg.questionIndex !== curQIdx) return;
+
+      const quiz = activeQuizRef.current;
+      const q = quiz?.questions[curQIdx];
+      if (!q) return;
+
+      const hostElapsedMs = Date.now() - questionStartWallMsRef.current;
+      const safeElapsedMs = Math.min(
+        q.timeLimit * 1000,
+        Math.max(150, msg.elapsedMs || hostElapsedMs)
+      );
+
+      setPlayers((prev) => {
+        const pIdx = prev.findIndex((p) => p.id === msg.playerId);
+        if (pIdx === -1) return prev;
+        const target = prev[pIdx];
+        // Prevent duplicate answer submission on same question
+        if (target.answersByQuestion[curQIdx]) return prev;
+
+        const isCorrect = msg.choiceIndex === q.correctIndex;
+        const { pointsEarned, nextStreak } = calculateKahootScore({
+          isCorrect,
+          elapsedMs: safeElapsedMs,
+          timeLimitSec: q.timeLimit,
+          pointsMultiplier: q.pointsMultiplier,
+          previousStreak: target.streak,
+        });
+
+        soundManager.playWheelTick(1.15);
+
+        const updatedPlayer: InternalPlayerRecord = {
+          ...target,
+          score: target.score + pointsEarned,
+          streak: nextStreak,
+          correctCount: target.correctCount + (isCorrect ? 1 : 0),
+          lastDelta: pointsEarned,
+          lastCorrect: isCorrect,
+          answeredCurrent: true,
+          answersByQuestion: {
+            ...target.answersByQuestion,
+            [curQIdx]: {
+              choiceIndex: msg.choiceIndex,
+              elapsedMs: safeElapsedMs,
+              pointsEarned,
+              isCorrect,
+            },
+          },
+        };
+
+        const next = prev.map((p, i) => (i === pIdx ? updatedPlayer : p));
+        playersRef.current = next;
+
+        // If every joined student has answered, auto-reveal immediately!
+        const allAnswered =
+          next.length > 0 && next.every((pl) => Boolean(pl.answersByQuestion[curQIdx]));
+        if (allAnswered) {
+          phaseRef.current = 'reveal';
+          setPhase('reveal');
+          soundManager.playCorrectChime();
+          broadcastRoomState('reveal', curQIdx, next);
+        } else {
+          broadcastRoomState('question', curQIdx, next);
+        }
+
+        return next;
+      });
+    }
+  };
+
+  // Launch a Live Kahoot Session for a chosen QuizSet
+  const startLiveHostSession = async (quiz: QuizSet) => {
+    if (quiz.questions.length === 0) {
+      onNotify?.('Bộ đề này chưa có câu hỏi nào! Hãy thêm ít nhất 1 câu hỏi trước.');
+      return;
+    }
+
+    hostConnRef.current?.destroy();
+    setActiveQuiz(quiz);
+    activeQuizRef.current = quiz;
+    setPlayers([]);
+    playersRef.current = [];
+    setPhase('lobby');
+    phaseRef.current = 'lobby';
+    setQuestionIdx(0);
+    questionIdxRef.current = 0;
+    setGradesPushedDone(false);
+    setSpinsGrantedDone(false);
+    const defaultAllowCustom = students.length === 0;
+    setAllowCustomName(defaultAllowCustom);
+    allowCustomNameRef.current = defaultAllowCustom;
+    setViewMode('live');
+
+    try {
+      const conn = await connectHostWithFailover(handleStudentAction, (st) =>
+        setHostNetStatus(st)
+      );
+      hostConnRef.current = conn;
+      setRoomPin(conn.pin);
+      setBrokerLabel(conn.brokerName);
+
+      const joinUrl = `${window.location.origin}${window.location.pathname}?quiz=${conn.pin}`;
+      const qr = await QRCode.toDataURL(joinUrl, {
+        width: 420,
+        margin: 2,
+        color: { dark: '#0f172a', light: '#ffffff' },
+      });
+      setQrDataUrl(qr);
+
+      broadcastRoomState('lobby', 0, [], defaultAllowCustom);
+    } catch (err) {
+      onNotify?.(
+        err instanceof Error ? err.message : 'Không thể khởi tạo phòng thi trực tuyến!'
+      );
+      setViewMode('library');
+    }
+  };
+
+  const closeLiveSession = () => {
+    if (
+      phase !== 'lobby' &&
+      phase !== 'podium' &&
+      players.length > 0 &&
+      !window.confirm('Đóng phòng thi trực tuyến hiện tại?')
+    ) {
+      return;
+    }
+    if (hostConnRef.current) {
+      broadcastRoomState('ended' as never, questionIdx, players);
+      hostConnRef.current.destroy();
+      hostConnRef.current = null;
+    }
+    setViewMode('library');
+    setActiveQuiz(null);
+    setRoomPin('');
+  };
+
+  // Start Question N (3-second countdown -> question timer)
+  const triggerStartQuestion = (targetIdx: number) => {
+    const quiz = activeQuizRef.current;
+    if (!quiz || !quiz.questions[targetIdx]) return;
+
+    // Reset per-round transient flags for players who didn't answer previous round
+    const preppedPlayers = playersRef.current.map((p) => ({
+      ...p,
+      lastDelta: 0,
+      lastCorrect: null,
+      answeredCurrent: false,
+    }));
+    setPlayers(preppedPlayers);
+    playersRef.current = preppedPlayers;
+
+    setQuestionIdx(targetIdx);
+    questionIdxRef.current = targetIdx;
+    setCountdownVal(3);
+    setPhase('countdown');
+    phaseRef.current = 'countdown';
+    soundManager.playTimerTick();
+    broadcastRoomState('countdown', targetIdx, preppedPlayers);
+  };
+
+  // 3..2..1 Countdown Effect
+  useEffect(() => {
+    if (viewMode !== 'live' || phase !== 'countdown') return;
+    if (countdownVal > 1) {
+      const t = window.setTimeout(() => {
+        soundManager.playTimerTick();
+        setCountdownVal((c) => c - 1);
+      }, 950);
+      return () => window.clearTimeout(t);
+    } else {
+      const t = window.setTimeout(() => {
+        const q = activeQuizRef.current?.questions[questionIdxRef.current];
+        const limit = q?.timeLimit || 20;
+        questionStartWallMsRef.current = Date.now();
+        setQuestionTimeLeft(limit);
+        setPhase('question');
+        phaseRef.current = 'question';
+        broadcastRoomState('question', questionIdxRef.current, playersRef.current);
+      }, 950);
+      return () => window.clearTimeout(t);
+    }
+  }, [viewMode, phase, countdownVal]);
+
+  // Active Question Countdown Timer Effect
+  useEffect(() => {
+    if (viewMode !== 'live' || phase !== 'question') return;
+    if (questionTimeLeft > 0) {
+      const t = window.setTimeout(() => {
+        if (questionTimeLeft <= 6) {
+          soundManager.playTimerTick();
+        }
+        setQuestionTimeLeft((sec) => sec - 1);
+      }, 1000);
+      return () => window.clearTimeout(t);
+    } else {
+      // Time is up! Mark unanswered players' streak = 0 and reveal answer
+      const curIdx = questionIdxRef.current;
+      const updated = playersRef.current.map((p) =>
+        p.answersByQuestion[curIdx]
+          ? p
+          : { ...p, streak: 0, lastDelta: 0, lastCorrect: false }
+      );
+      setPlayers(updated);
+      playersRef.current = updated;
+      setPhase('reveal');
+      phaseRef.current = 'reveal';
+      soundManager.playTimeUpAlarm();
+      broadcastRoomState('reveal', curIdx, updated);
+    }
+  }, [viewMode, phase, questionTimeLeft]);
+
+  const forceEndQuestionNow = () => {
+    if (phase !== 'question') return;
+    setQuestionTimeLeft(0);
+  };
+
+  const advanceFromReveal = () => {
+    const quiz = activeQuizRef.current;
+    if (!quiz) return;
+    const isLastQuestion = questionIdx >= quiz.questions.length - 1;
+    if (isLastQuestion) {
+      setPhase('podium');
+      phaseRef.current = 'podium';
+      soundManager.playWinner();
+      try {
+        confetti({ particleCount: 130, spread: 100, origin: { y: 0.55 } });
+      } catch {
+        // Ignore
+      }
+      broadcastRoomState('podium', questionIdx, playersRef.current);
+    } else {
+      setPhase('leaderboard');
+      phaseRef.current = 'leaderboard';
+      soundManager.playPointAdd();
+      broadcastRoomState('leaderboard', questionIdx, playersRef.current);
+    }
+  };
+
+  // Wireless presenter Space / PageDown support during live game
+  useEffect(() => {
+    if (!isActive || viewMode !== 'live') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return;
+      if (e.code === 'Space' || e.key === 'PageDown') {
+        if (phase === 'lobby' && players.length > 0) {
+          e.preventDefault();
+          triggerStartQuestion(0);
+        } else if (phase === 'question') {
+          e.preventDefault();
+          forceEndQuestionNow();
+        } else if (phase === 'reveal') {
+          e.preventDefault();
+          advanceFromReveal();
+        } else if (phase === 'leaderboard') {
+          e.preventDefault();
+          triggerStartQuestion(questionIdx + 1);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isActive, viewMode, phase, players.length, questionIdx]);
+
+  // --- QUIZ EDITOR HELPERS ---
+  const startCreateNewQuiz = () => {
+    const detectedGrade = detectQuestionSetForClassName(activeClassName);
+    setEditingQuiz({
+      id: `quiz_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: `Đấu trường ${activeClassName || 'Trắc nghiệm'} - Bài mới`,
+      gradeKey: detectedGrade,
+      updatedAt: Date.now(),
+      questions: [
+        {
+          id: `qq_${Date.now()}_1`,
+          question: '',
+          options: ['', '', '', ''],
+          correctIndex: 0,
+          timeLimit: 20,
+          pointsMultiplier: 1,
+        },
+      ],
+    });
+    setViewMode('editor');
+  };
+
+  const handleSaveEditedQuiz = () => {
+    if (!editingQuiz) return;
+    const cleanTitle = editingQuiz.title.trim() || 'Bộ đề trắc nghiệm';
+    const validQuestions = editingQuiz.questions
+      .map((q) => ({
+        ...q,
+        question: q.question.trim(),
+        options: q.options.map((o) => o.trim()),
+      }))
+      .filter((q) => q.question.length > 0 && q.options.filter(Boolean).length >= 2);
+
+    if (validQuestions.length === 0) {
+      onNotify?.('Vui lòng nhập ít nhất 1 câu hỏi có tối thiểu 2 đáp án!');
+      return;
+    }
+
+    const finalized: QuizSet = {
+      ...editingQuiz,
+      title: cleanTitle,
+      questions: validQuestions,
+      updatedAt: Date.now(),
+    };
+
+    const exists = quizSets.some((s) => s.id === finalized.id);
+    const nextList = exists
+      ? quizSets.map((s) => (s.id === finalized.id ? finalized : s))
+      : [finalized, ...quizSets];
+
+    persistQuizSets(nextList);
+    setEditingQuiz(null);
+    setViewMode('library');
+    onNotify?.(`Đã lưu bộ đề "${cleanTitle}" (${validQuestions.length} câu)!`);
+  };
+
+  const handleImportWordQuestions = () => {
+    if (!editingQuiz) return;
+    const parsed = parseBulkMultipleChoiceText(wordRawText, 20);
+    if (parsed.length === 0) {
+      onNotify?.('Không nhận diện được câu hỏi. Hãy kiểm tra định dạng A. B. C. D.!');
+      return;
+    }
+    const existingNonEmpty = editingQuiz.questions.filter((q) => q.question.trim().length > 0);
+    setEditingQuiz({
+      ...editingQuiz,
+      questions: [...existingNonEmpty, ...parsed],
+    });
+    setWordRawText('');
+    setIsWordImportOpen(false);
+    onNotify?.(`Đã tách tự động ${parsed.length} câu trắc nghiệm!`);
+  };
+
+  const handleImportExcelQuiz = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !editingQuiz) return;
+    try {
+      const XLSX = await import('xlsx');
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<(string | number)[]>(ws, { header: 1 });
+      const imported: QuizQuestion[] = [];
+
+      rows.forEach((r, idx) => {
+        if (!r || r.length < 3) return;
+        const qText = String(r[0] ?? '').trim();
+        if (!qText || (idx === 0 && /câu\s*hỏi|question/i.test(qText))) return;
+        const opts = [r[1], r[2], r[3], r[4]]
+          .map((c) => String(c ?? '').trim())
+          .filter(Boolean);
+        if (opts.length < 2) return;
+        const ansRaw = String(r[5] ?? 'A').trim().toUpperCase();
+        const ansMap: Record<string, number> = { A: 0, B: 1, C: 2, D: 3, '1': 0, '2': 1, '3': 2, '4': 3 };
+        const secRaw = parseInt(String(r[6] ?? '20'), 10);
+
+        imported.push({
+          id: `qq_xl_${Date.now()}_${idx}`,
+          question: qText,
+          options: opts,
+          correctIndex: ansMap[ansRaw] !== undefined ? ansMap[ansRaw] : 0,
+          timeLimit: Number.isFinite(secRaw) && secRaw >= 5 ? Math.min(120, secRaw) : 20,
+          pointsMultiplier: 1,
+        });
+      });
+
+      if (imported.length > 0) {
+        const existingNonEmpty = editingQuiz.questions.filter((q) => q.question.trim().length > 0);
+        setEditingQuiz({
+          ...editingQuiz,
+          questions: [...existingNonEmpty, ...imported],
+        });
+        onNotify?.(`Đã nhập ${imported.length} câu hỏi từ file Excel!`);
+      }
+    } catch {
+      onNotify?.('Không thể đọc file Excel. Vui lòng kiểm tra lại định dạng!');
+    } finally {
+      if (excelInputRef.current) excelInputRef.current.value = '';
+    }
+  };
+
+  // --- POST-GAME GRADEBOOK & REWARD INTEGRATION ---
+  const sortedStandings = [...players].sort(
+    (a, b) => b.score - a.score || b.correctCount - a.correctCount
+  );
+
+  const handlePushConvertedGradesToScoreboard = (mode: 'byAccuracy' | 'top3Bonus') => {
+    if (!onBatchAwardStudentGrades || !activeQuiz || sortedStandings.length === 0) return;
+    const totalQ = Math.max(1, activeQuiz.questions.length);
+    const classSet = new Map(students.map((s) => [s.toLowerCase(), s]));
+    const batch: { studentName: string; grade: number }[] = [];
+
+    if (mode === 'byAccuracy') {
+      sortedStandings.forEach((p) => {
+        const matchedClassStudent = classSet.get(p.name.trim().toLowerCase());
+        if (!matchedClassStudent) return;
+        const grade10 = Math.round(((p.correctCount / totalQ) * 10) * 2) / 2; // round to nearest 0.5
+        batch.push({ studentName: matchedClassStudent, grade: grade10 });
+      });
+    } else {
+      sortedStandings.slice(0, 3).forEach((p, idx) => {
+        const matchedClassStudent = classSet.get(p.name.trim().toLowerCase());
+        if (!matchedClassStudent) return;
+        const grade = idx === 0 ? 10 : 9;
+        batch.push({ studentName: matchedClassStudent, grade });
+      });
+    }
+
+    if (batch.length > 0) {
+      onBatchAwardStudentGrades(batch);
+      setGradesPushedDone(true);
+      onNotify?.(`Đã ghi điểm vào Sổ điểm ${selectedMonthLabel} cho ${batch.length} học sinh!`);
+    } else {
+      onNotify?.('Không tìm thấy tên học sinh khớp với danh sách lớp hiện tại để ghi điểm.');
+    }
+  };
+
+  const handleExportQuizResultsExcel = async () => {
+    if (!activeQuiz || sortedStandings.length === 0) return;
+    const XLSX = await import('xlsx');
+    const wb = XLSX.utils.book_new();
+    const totalQ = activeQuiz.questions.length;
+    const rows = [
+      [`KẾT QUẢ ĐẤU TRƯỜNG TRẮC NGHIỆM: ${activeQuiz.title.toUpperCase()}`],
+      [`Lớp: ${activeClassName || 'Tự do'} · Mã phòng: ${roomPin}`],
+      [],
+      ['Hạng', 'Họ và tên học sinh', 'Số câu đúng', 'Tổng số câu', 'Điểm quy đổi (Hệ 10)', 'Tổng điểm Kahoot'],
+      ...sortedStandings.map((p, idx) => [
+        idx + 1,
+        p.name,
+        p.correctCount,
+        totalQ,
+        Math.round(((p.correctCount / Math.max(1, totalQ)) * 10) * 10) / 10,
+        p.score,
+      ]),
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [{ wch: 8 }, { wch: 28 }, { wch: 14 }, { wch: 14 }, { wch: 22 }, { wch: 18 }];
+    XLSX.utils.book_append_sheet(wb, ws, 'Ket_Qua_Kahoot');
+    XLSX.writeFile(wb, `Ket_Qua_Kahoot_${(activeClassName || 'Lop').replace(/\s+/g, '_')}.xlsx`);
+  };
+
+  // ============================================================================
+  // RENDER 1: LIVE KAHOOT GAME STAGE (LOBBY / QUESTION / REVEAL / PODIUM)
+  // ============================================================================
+  if (viewMode === 'live' && activeQuiz) {
+    const joinUrl = roomPin
+      ? `${window.location.origin}${window.location.pathname}?quiz=${roomPin}`
+      : '';
+    const currentQ = activeQuiz.questions[questionIdx];
+    const currentQImage = currentQ?.imageRef
+      ? exerciseImageStorage.resolveImageRef(currentQ.imageRef)
+      : null;
+    const answeredCount = players.filter((p) => Boolean(p.answersByQuestion[questionIdx])).length;
+
+    return (
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col gap-3">
+        {/* Live Top Status Bar */}
+        <div className="px-4 py-2.5 rounded-2xl bg-slate-900 border border-indigo-500/40 text-white flex flex-wrap items-center justify-between gap-3 shadow-lg">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span className="px-3 py-1 rounded-xl bg-amber-400 text-slate-950 font-display font-black text-sm tracking-wider">
+              PIN: {roomPin || '...'}
+            </span>
+            <span className="font-display font-black text-sm sm:text-base truncate max-w-md">
+              {activeQuiz.title}
+            </span>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">
+              {hostNetStatus === 'connected'
+                ? `● Trực tuyến (${brokerLabel})`
+                : '● Đang kết nối phòng...'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {onOpenStudentSimulator && roomPin && (
+              <button
+                type="button"
+                onClick={() => onOpenStudentSimulator(roomPin)}
+                className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                title="Mở thử giao diện điện thoại Học sinh để kiểm tra nhanh"
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Thử màn hình HS</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={closeLiveSession}
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+              <span>Kết thúc phòng</span>
+            </button>
+          </div>
+        </div>
+
+        {/* PHASE A: QR CODE & PIN LOBBY */}
+        {phase === 'lobby' && (
+          <div className="rounded-[28px] bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 border-2 border-indigo-500/50 p-5 sm:p-7 text-white shadow-2xl flex flex-col lg:flex-row items-center gap-6">
+            {/* Left: Giant Scannable QR Code + PIN Card */}
+            <div className="w-full lg:w-[360px] shrink-0 rounded-3xl bg-white text-slate-950 p-5 shadow-2xl flex flex-col items-center text-center gap-3">
+              <span className="px-3 py-1 rounded-full bg-indigo-600 text-white font-display font-black text-xs uppercase tracking-wider">
+                📱 Quét mã QR bằng Camera / Zalo
+              </span>
+
+              {qrDataUrl ? (
+                <div
+                  onClick={() => setIsQrZoomed(true)}
+                  className="p-2 rounded-2xl border-2 border-slate-200 cursor-zoom-in hover:border-indigo-500 transition-colors"
+                  title="Bấm để phóng to mã QR toàn màn hình"
+                >
+                  <img src={qrDataUrl} alt="QR Join Quiz" className="w-60 h-60 sm:w-64 sm:h-64 object-contain" />
+                </div>
+              ) : (
+                <div className="w-60 h-60 flex items-center justify-center text-sm font-bold text-slate-400">
+                  Đang tạo mã QR...
+                </div>
+              )}
+
+              <div className="w-full py-2.5 px-4 rounded-2xl bg-slate-950 text-white">
+                <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                  Mã PIN Phòng Thi
+                </span>
+                <span className="text-4xl sm:text-5xl font-display font-black tracking-widest text-amber-400 tabular-nums">
+                  {roomPin ? `${roomPin.slice(0, 3)} ${roomPin.slice(3)}` : '------'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 w-full">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(joinUrl);
+                    onNotify?.('Đã sao chép đường link tham gia gửi cho học sinh!');
+                  }}
+                  className="flex-1 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Sao chép link</span>
+                </button>
+                <a
+                  href={joinUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="py-2 px-3 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-900 text-xs font-bold flex items-center gap-1"
+                  title="Mở thêm 1 tab đóng vai học sinh"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Tab mới</span>
+                </a>
+              </div>
+            </div>
+
+            {/* Right: Waiting Players Grid & Start Button */}
+            <div className="flex-1 w-full flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl sm:text-3xl font-display font-black flex items-center gap-2.5">
+                    <Users className="w-7 h-7 text-emerald-400" />
+                    <span>Đã vào phòng: {players.length} học sinh</span>
+                  </h2>
+                  <p className="text-xs sm:text-sm text-indigo-200 font-medium mt-0.5">
+                    Bộ đề gồm <strong>{activeQuiz.questions.length} câu trắc nghiệm</strong> · Học sinh không cần tài khoản hay cài đặt app!
+                  </p>
+                </div>
+
+                {students.length > 0 && (
+                  <label className="px-3 py-2 rounded-xl bg-white/10 border border-white/15 text-xs font-bold flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!allowCustomName}
+                      onChange={(e) => {
+                        const nextAllow = !e.target.checked;
+                        setAllowCustomName(nextAllow);
+                        allowCustomNameRef.current = nextAllow;
+                        broadcastRoomState('lobby', 0, playersRef.current, nextAllow);
+                      }}
+                      className="w-4 h-4 rounded accent-emerald-500 cursor-pointer"
+                    />
+                    <span>Bắt buộc chọn đúng tên {activeClassName}</span>
+                  </label>
+                )}
+              </div>
+
+              {/* Joined Student Badges */}
+              <div className="min-h-[210px] max-h-[42vh] overflow-y-auto rounded-2xl bg-black/30 border border-white/10 p-4">
+                {players.length === 0 ? (
+                  <div className="h-44 flex flex-col items-center justify-center text-center gap-2 text-indigo-200/80">
+                    <Volume2 className="w-9 h-9 text-amber-400 animate-pulse" />
+                    <p className="font-display font-bold text-base">
+                      Đang chờ học sinh đầu tiên quét mã QR trên màn chiếu...
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      Mẹo: Thầy có thể lấy điện thoại quét mã QR bên trái hoặc bấm &ldquo;Tab mới&rdquo; để thử ngay!
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2.5">
+                    {players.map((p) => (
+                      <div
+                        key={p.id}
+                        className="px-3.5 py-2 rounded-2xl bg-indigo-600/80 border border-indigo-300/40 text-white font-display font-black text-sm flex items-center gap-2 shadow-md animate-in zoom-in-95 duration-150"
+                      >
+                        <span className="text-lg">{p.avatar}</span>
+                        <span>{p.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const filtered = players.filter((x) => x.id !== p.id);
+                            setPlayers(filtered);
+                            playersRef.current = filtered;
+                            broadcastRoomState('lobby', 0, filtered);
+                          }}
+                          className="text-indigo-200 hover:text-rose-300 ml-1 cursor-pointer"
+                          title="Xóa người chơi này khỏi phòng"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={players.length === 0}
+                onClick={() => triggerStartQuestion(0)}
+                className="w-full py-4 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-300 hover:to-orange-400 disabled:opacity-40 text-slate-950 font-display font-black text-xl sm:text-2xl flex items-center justify-center gap-3 shadow-xl cursor-pointer active:scale-[0.99]"
+              >
+                <Play className="w-7 h-7 fill-current" />
+                <span>BẮT ĐẦU THỬ THÁCH ({players.length} HỌC SINH)</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* PHASE B: 3..2..1 COUNTDOWN */}
+        {phase === 'countdown' && currentQ && (
+          <div className="rounded-[28px] bg-gradient-to-b from-indigo-950 to-slate-950 border-2 border-amber-400/60 py-20 px-6 text-center text-white flex flex-col items-center justify-center gap-4 shadow-2xl">
+            <span className="px-4 py-1.5 rounded-full bg-amber-400 text-slate-950 font-display font-black text-sm uppercase">
+              Câu hỏi {questionIdx + 1} / {activeQuiz.questions.length}
+              {currentQ.pointsMultiplier === 2 ? ' · ⚡ NHÂN ĐÔI ĐIỂM X2!' : ''}
+            </span>
+            <div className="w-36 h-36 rounded-full bg-amber-400 text-slate-950 font-display font-black text-7xl flex items-center justify-center shadow-2xl animate-bounce">
+              {countdownVal}
+            </div>
+            <h2 className="text-2xl sm:text-4xl font-display font-black max-w-3xl mt-2">
+              {currentQ.question}
+            </h2>
+          </div>
+        )}
+
+        {/* PHASE C & D: ACTIVE QUESTION & ANSWER DISTRIBUTION REVEAL */}
+        {(phase === 'question' || phase === 'reveal') && currentQ && (
+          <div className="rounded-[28px] bg-gradient-to-b from-slate-950 via-indigo-950/90 to-slate-950 border-2 border-indigo-500/50 p-5 sm:p-7 text-white flex flex-col gap-5 shadow-2xl">
+            {/* Question Header Stats */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="px-3.5 py-1 rounded-xl bg-indigo-600 text-white font-display font-black text-sm">
+                  Câu {questionIdx + 1} / {activeQuiz.questions.length}
+                </span>
+                {currentQ.pointsMultiplier === 2 && (
+                  <span className="px-3 py-1 rounded-xl bg-amber-400 text-slate-950 font-display font-black text-xs uppercase animate-pulse">
+                    ⚡ x2 Điểm (2000đ)
+                  </span>
+                )}
+              </div>
+
+              {phase === 'question' ? (
+                <div className="flex items-center gap-3">
+                  <div className="px-4 py-1.5 rounded-2xl bg-slate-900 border border-slate-700 font-display font-black text-base flex items-center gap-2">
+                    <Users className="w-4 h-4 text-emerald-400" />
+                    <span>
+                      Đã trả lời: <strong className="text-emerald-400">{answeredCount}</strong>/{players.length}
+                    </span>
+                  </div>
+
+                  <div
+                    className={`w-14 h-14 rounded-2xl font-display font-black text-2xl flex items-center justify-center tabular-nums shadow-lg ${
+                      questionTimeLeft <= 5
+                        ? 'bg-rose-600 text-white animate-pulse'
+                        : 'bg-amber-400 text-slate-950'
+                    }`}
+                  >
+                    {questionTimeLeft}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={forceEndQuestionNow}
+                    className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-black cursor-pointer"
+                  >
+                    Chốt đáp án sớm
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={advanceFromReveal}
+                  className="px-6 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-display font-black text-sm sm:text-base flex items-center gap-2 shadow-lg cursor-pointer"
+                >
+                  <span>
+                    {questionIdx >= activeQuiz.questions.length - 1
+                      ? '🏆 Vinh danh Chung cuộc (Space)'
+                      : '📊 Xem Bảng xếp hạng (Space)'}
+                  </span>
+                  <ArrowRight className="w-5 h-5" />
+                </button>
+              )}
+            </div>
+
+            {/* Question Prompt + Optional White-Backed Diagram */}
+            <div className="p-5 rounded-3xl bg-slate-900/90 border border-slate-800 text-center flex flex-col items-center gap-4">
+              <h2 className="text-2xl sm:text-4xl font-display font-black leading-snug">
+                {currentQ.question}
+              </h2>
+
+              {currentQImage && (
+                <div
+                  onClick={() => setZoomedDiagramUrl(currentQImage)}
+                  className="rounded-2xl bg-white p-3 max-w-2xl w-full flex items-center justify-center cursor-zoom-in shadow-inner"
+                  title="Nhấn để phóng to hình minh họa"
+                >
+                  <img
+                    src={currentQImage}
+                    alt="Hình câu hỏi"
+                    className="max-h-[30vh] object-contain"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* REVEAL BAR CHART (Shown when phase === 'reveal') */}
+            {phase === 'reveal' && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 max-w-3xl mx-auto w-full">
+                {currentQ.options.map((_, idx) => {
+                  const style = KAHOOT_OPTION_STYLES[idx] || KAHOOT_OPTION_STYLES[0];
+                  const votes = players.filter(
+                    (p) => p.answersByQuestion[questionIdx]?.choiceIndex === idx
+                  ).length;
+                  const maxVotes = Math.max(1, players.length);
+                  const heightPct = Math.max(12, Math.round((votes / maxVotes) * 100));
+                  const isCorrect = idx === currentQ.correctIndex;
+
+                  return (
+                    <div key={idx} className="flex flex-col items-center gap-1.5">
+                      <span className="font-display font-black text-base flex items-center gap-1">
+                        {isCorrect && <Check className="w-5 h-5 text-emerald-400 stroke-[3]" />}
+                        <span>{votes} HS</span>
+                      </span>
+                      <div className="w-full h-24 rounded-xl bg-slate-900/80 border border-slate-800 flex items-end p-1.5">
+                        <div
+                          style={{
+                            height: `${heightPct}%`,
+                            backgroundColor: style.barColor,
+                          }}
+                          className={`w-full rounded-lg transition-all duration-500 ${
+                            isCorrect ? 'ring-2 ring-white' : 'opacity-45'
+                          }`}
+                        />
+                      </div>
+                      <span className="text-xs font-black">
+                        {style.shape} Đáp án {style.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* 2x2 Iconic Kahoot Answer Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {currentQ.options.map((optText, idx) => {
+                const style = KAHOOT_OPTION_STYLES[idx] || KAHOOT_OPTION_STYLES[0];
+                const isCorrect = idx === currentQ.correctIndex;
+                const dimmedInReveal = phase === 'reveal' && !isCorrect;
+
+                return (
+                  <div
+                    key={idx}
+                    className={`${style.bg} border-b-4 ${style.border} rounded-2xl p-4 sm:p-5 text-white flex items-center gap-4 shadow-xl transition-all ${
+                      dimmedInReveal ? 'opacity-30 scale-[0.98]' : ''
+                    } ${phase === 'reveal' && isCorrect ? 'ring-4 ring-emerald-300 scale-[1.01]' : ''}`}
+                  >
+                    <span className="w-12 h-12 rounded-xl bg-black/20 flex items-center justify-center text-2xl sm:text-3xl font-black shrink-0">
+                      {style.shape}
+                    </span>
+                    <span className="text-lg sm:text-2xl font-display font-black leading-snug flex-1 text-left">
+                      {optText}
+                    </span>
+                    {phase === 'reveal' && isCorrect && (
+                      <span className="px-3 py-1 rounded-full bg-white text-emerald-800 font-display font-black text-xs uppercase shrink-0">
+                        ✓ ĐÚNG
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* PHASE E: LIVE INTER-ROUND LEADERBOARD */}
+        {phase === 'leaderboard' && (
+          <div className="rounded-[28px] bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-950 border-2 border-amber-400/60 p-6 sm:p-8 text-white flex flex-col gap-5 shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-black uppercase tracking-wider text-amber-400">
+                  SAU CÂU {questionIdx + 1} / {activeQuiz.questions.length}
+                </span>
+                <h2 className="text-2xl sm:text-4xl font-display font-black flex items-center gap-2.5">
+                  <Trophy className="w-8 h-8 text-amber-400" />
+                  <span>BẢNG XẾP HẠNG TẠM THỜI</span>
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => triggerStartQuestion(questionIdx + 1)}
+                className="px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-display font-black text-base sm:text-lg flex items-center gap-2 shadow-xl cursor-pointer"
+              >
+                <span>Câu tiếp theo ({questionIdx + 2}/{activeQuiz.questions.length})</span>
+                <ArrowRight className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2.5 max-w-3xl mx-auto w-full">
+              {sortedStandings.slice(0, 8).map((p, idx) => (
+                <div
+                  key={p.id}
+                  className={`px-4 py-3 rounded-2xl border flex items-center justify-between gap-3 ${
+                    idx === 0
+                      ? 'bg-amber-400 text-slate-950 border-white font-black shadow-lg'
+                      : idx === 1
+                        ? 'bg-slate-200 text-slate-950 border-slate-100 font-bold'
+                        : idx === 2
+                          ? 'bg-amber-700/80 text-white border-amber-500 font-bold'
+                          : 'bg-slate-900/85 text-white border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-8 text-center font-display font-black text-xl">
+                      {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
+                    </span>
+                    <span className="text-2xl">{p.avatar}</span>
+                    <span className="font-display font-black text-base sm:text-xl truncate">
+                      {p.name}
+                    </span>
+                    {p.streak >= 2 && (
+                      <span className="px-2 py-0.5 rounded-full bg-orange-500 text-white text-xs font-black flex items-center gap-0.5">
+                        <Flame className="w-3 h-3" />
+                        <span>{p.streak}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    {p.lastDelta > 0 && (
+                      <span
+                        className={`px-2 py-0.5 rounded-lg text-xs font-black ${
+                          idx <= 1 ? 'bg-emerald-700 text-white' : 'bg-emerald-500/20 text-emerald-300'
+                        }`}
+                      >
+                        +{p.lastDelta}
+                      </span>
+                    )}
+                    <span className="font-display font-black text-lg sm:text-2xl tabular-nums">
+                      {p.score}đ
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* PHASE F: GRAND FINALE PODIUM + 1-CLICK SCOREBOARD SYNC */}
+        {phase === 'podium' && (
+          <div className="rounded-[28px] bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-900 border-2 border-amber-400 p-6 sm:p-8 text-white flex flex-col gap-6 shadow-2xl">
+            <div className="text-center">
+              <span className="px-4 py-1 rounded-full bg-amber-400 text-slate-950 font-display font-black text-xs uppercase tracking-wider">
+                🏆 BỤC VINH QUANG CHUNG CUỘC
+              </span>
+              <h2 className="text-3xl sm:text-5xl font-display font-black mt-2 text-amber-300">
+                {activeQuiz.title}
+              </h2>
+            </div>
+
+            {/* Top 3 Podium */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end max-w-4xl mx-auto w-full pt-2">
+              {/* #2 Silver */}
+              {sortedStandings[1] ? (
+                <div className="order-2 sm:order-1 rounded-3xl bg-slate-800/90 border-2 border-slate-300 p-5 text-center flex flex-col items-center gap-1.5">
+                  <span className="text-4xl">🥈</span>
+                  <span className="text-3xl">{sortedStandings[1].avatar}</span>
+                  <h3 className="text-xl font-display font-black truncate max-w-full">
+                    {sortedStandings[1].name}
+                  </h3>
+                  <span className="text-2xl font-display font-black text-emerald-400">
+                    {sortedStandings[1].score}đ
+                  </span>
+                  <span className="text-xs text-slate-300 font-bold">
+                    Đúng {sortedStandings[1].correctCount}/{activeQuiz.questions.length} câu
+                  </span>
+                </div>
+              ) : (
+                <div className="hidden sm:block order-1" />
+              )}
+
+              {/* #1 Gold */}
+              {sortedStandings[0] && (
+                <div className="order-1 sm:order-2 rounded-3xl bg-gradient-to-b from-amber-400 via-amber-500 to-orange-500 text-slate-950 border-4 border-white p-6 text-center flex flex-col items-center gap-2 shadow-2xl sm:-translate-y-3">
+                  <span className="text-5xl">👑</span>
+                  <span className="text-4xl">{sortedStandings[0].avatar}</span>
+                  <h3 className="text-2xl sm:text-3xl font-display font-black truncate max-w-full">
+                    {sortedStandings[0].name}
+                  </h3>
+                  <span className="px-4 py-1 rounded-xl bg-slate-950 text-amber-300 text-2xl font-display font-black">
+                    {sortedStandings[0].score}đ
+                  </span>
+                  <span className="text-xs font-black">
+                    Đúng {sortedStandings[0].correctCount}/{activeQuiz.questions.length} câu
+                  </span>
+                </div>
+              )}
+
+              {/* #3 Bronze */}
+              {sortedStandings[2] ? (
+                <div className="order-3 rounded-3xl bg-amber-950/80 border-2 border-amber-500 p-5 text-center flex flex-col items-center gap-1.5">
+                  <span className="text-4xl">🥉</span>
+                  <span className="text-3xl">{sortedStandings[2].avatar}</span>
+                  <h3 className="text-xl font-display font-black truncate max-w-full">
+                    {sortedStandings[2].name}
+                  </h3>
+                  <span className="text-2xl font-display font-black text-amber-300">
+                    {sortedStandings[2].score}đ
+                  </span>
+                  <span className="text-xs text-amber-200/80 font-bold">
+                    Đúng {sortedStandings[2].correctCount}/{activeQuiz.questions.length} câu
+                  </span>
+                </div>
+              ) : (
+                <div className="hidden sm:block order-3" />
+              )}
+            </div>
+
+            {/* 1-Click Classroom Scoreboard & Reward Spin Sync Bar */}
+            <div className="p-4 rounded-2xl bg-slate-900/95 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs sm:text-sm font-bold">
+                <span className="text-emerald-400 font-black block">
+                  🎯 Liên kết Sổ điểm {activeClassName || 'lớp'} ({selectedMonthLabel}):
+                </span>
+                <span className="text-slate-300 text-xs">
+                  Tự động ghi điểm miệng hoặc cấp lượt Quay Thưởng cho các học sinh vừa thi!
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {onBatchAwardStudentGrades && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={gradesPushedDone}
+                      onClick={() => handlePushConvertedGradesToScoreboard('top3Bonus')}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-display font-black flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Award className="w-4 h-4" />
+                      <span>Thưởng điểm Top 3 (10 · 9 · 9đ)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={gradesPushedDone}
+                      onClick={() => handlePushConvertedGradesToScoreboard('byAccuracy')}
+                      className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 text-white text-xs font-display font-black flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>Quy đổi % câu đúng ra điểm 10 cả lớp</span>
+                    </button>
+                  </>
+                )}
+
+                {onGrantTopSpins && (
+                  <button
+                    type="button"
+                    disabled={spinsGrantedDone}
+                    onClick={() => {
+                      const bonusMap: Record<string, number> = {};
+                      if (sortedStandings[0]) bonusMap[sortedStandings[0].name] = 3;
+                      if (sortedStandings[1]) bonusMap[sortedStandings[1].name] = 2;
+                      if (sortedStandings[2]) bonusMap[sortedStandings[2].name] = 1;
+                      onGrantTopSpins(bonusMap);
+                      setSpinsGrantedDone(true);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-45 text-slate-950 text-xs font-display font-black flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Gift className="w-4 h-4" />
+                    <span>+ Lượt Quay Thưởng Top 3 (3·2·1)</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleExportQuizResultsExcel}
+                  className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Xuất Excel</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Remaining Standings List */}
+            {sortedStandings.length > 3 && (
+              <div className="max-h-56 overflow-y-auto rounded-2xl bg-black/25 border border-white/10 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs sm:text-sm">
+                {sortedStandings.slice(3).map((p, idx) => (
+                  <div
+                    key={p.id}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900/80 flex items-center justify-between"
+                  >
+                    <span className="font-bold truncate">
+                      #{idx + 4} {p.avatar} {p.name}
+                    </span>
+                    <span className="font-mono font-bold text-amber-300 shrink-0">
+                      {p.correctCount}/{activeQuiz.questions.length} câu · {p.score}đ
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Fullscreen QR Zoom Modal */}
+        {isQrZoomed && qrDataUrl && (
+          <div
+            onClick={() => setIsQrZoomed(false)}
+            className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="rounded-3xl bg-white text-slate-950 p-6 sm:p-8 flex flex-col items-center gap-4 shadow-2xl max-w-lg w-full text-center"
+            >
+              <span className="px-4 py-1 rounded-full bg-indigo-600 text-white font-display font-black text-sm uppercase">
+                Quét mã QR để vào phòng thi
+              </span>
+              <img src={qrDataUrl} alt="QR Zoomed" className="w-80 h-80 sm:w-96 sm:h-96 object-contain" />
+              <div className="text-4xl font-display font-black tracking-widest text-indigo-700">
+                PIN: {roomPin}
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsQrZoomed(false)}
+                className="px-6 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm cursor-pointer"
+              >
+                Thu nhỏ
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Diagram Zoom Lightbox */}
+        {zoomedDiagramUrl && (
+          <div
+            onClick={() => setZoomedDiagramUrl(null)}
+            className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <div className="bg-white rounded-3xl p-4 max-w-5xl max-h-[90vh] overflow-auto">
+              <img src={zoomedDiagramUrl} alt="Phóng to đề" className="max-w-full max-h-[82vh] object-contain" />
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // RENDER 2: KAHOOT QUIZ BUILDER / EDITOR
+  // ============================================================================
+  if (viewMode === 'editor' && editingQuiz) {
+    return (
+      <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-3 flex flex-col gap-4">
+        {/* Top Editor Header */}
+        <div
+          className={`p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3 ${
+            isLightMode ? 'deck-surface-light' : 'deck-surface-dark'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 flex-1 min-w-[240px]">
+            <input
+              type="text"
+              value={editingQuiz.title}
+              onChange={(e) => setEditingQuiz({ ...editingQuiz, title: e.target.value })}
+              placeholder="Tên bộ câu hỏi trắc nghiệm..."
+              className={`flex-1 px-3.5 py-2 rounded-xl border font-display font-black text-sm sm:text-base outline-none ${
+                isLightMode
+                  ? 'bg-white border-slate-300 text-light-ink'
+                  : 'bg-dark-canvas border-slate-700 text-dark-ink'
+              }`}
+            />
+
+            <select
+              value={editingQuiz.gradeKey}
+              onChange={(e) =>
+                setEditingQuiz({
+                  ...editingQuiz,
+                  gradeKey: e.target.value as QuestionSetKey,
+                })
+              }
+              className={`px-3 py-2 rounded-xl border font-display font-black text-xs sm:text-sm cursor-pointer outline-none ${
+                isLightMode
+                  ? 'bg-white border-slate-300 text-primary'
+                  : 'bg-dark-canvas border-slate-700 text-amber-300'
+              }`}
+            >
+              {(Object.keys(QUESTION_SET_LABELS) as QuestionSetKey[]).map((k) => (
+                <option key={k} value={k}>
+                  {QUESTION_SET_LABELS[k]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setIsWordImportOpen((v) => !v)}
+              className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Dán nhanh từ Word</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => excelInputRef.current?.click()}
+              className="px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-500 border border-emerald-500/30 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Nhập Excel</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setEditingQuiz(null);
+                setViewMode('library');
+              }}
+              className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                isLightMode
+                  ? 'border-slate-300 text-light-ink hover:bg-slate-100'
+                  : 'border-slate-700 text-dark-ink hover:bg-dark-elevated'
+              }`}
+            >
+              Hủy
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSaveEditedQuiz}
+              className="px-4 py-2 rounded-xl bg-secondary hover:bg-emerald-600 text-on-secondary font-display font-black text-xs sm:text-sm flex items-center gap-1.5 shadow cursor-pointer"
+            >
+              <Check className="w-4 h-4" />
+              <span>Lưu bộ đề ({editingQuiz.questions.length} câu)</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Fast Word / Text Importer Drawer */}
+        {isWordImportOpen && (
+          <div
+            className={`p-4 rounded-2xl border-2 border-indigo-500 flex flex-col gap-3 ${
+              isLightMode ? 'bg-indigo-50/70 text-slate-900' : 'bg-slate-900 text-white'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black uppercase text-indigo-400">
+                ⚡ Dán đề trắc nghiệm từ Word (Đặt dấu * trước đáp án đúng hoặc dòng &ldquo;Đáp án: B&rdquo;)
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsWordImportOpen(false)}
+                className="text-xs font-bold opacity-75 hover:opacity-100 cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+            <textarea
+              rows={7}
+              value={wordRawText}
+              onChange={(e) => setWordRawText(e.target.value)}
+              placeholder={`Ví dụ:\nCâu 1: Kết quả phép tính 15 + 25 là?\nA. 30\n*B. 40\nC. 35\nD. 45\n\nCâu 2: Nước sôi ở bao nhiêu độ C?\nA. 80°C\nB. 90°C\nC. 100°C\nD. 120°C\nĐáp án: C`}
+              className={`w-full p-3.5 rounded-xl border text-xs sm:text-sm font-mono outline-none ${
+                isLightMode
+                  ? 'bg-white border-slate-300 text-slate-900'
+                  : 'bg-slate-950 border-slate-700 text-white'
+              }`}
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleImportWordQuestions}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-display font-black text-xs cursor-pointer"
+              >
+                ⚡ Tách câu hỏi tự động
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Question Cards List */}
+        <div className="flex flex-col gap-3.5">
+          {editingQuiz.questions.map((q, qIndex) => {
+            const attachedImg = q.imageRef
+              ? exerciseImageStorage.resolveImageRef(q.imageRef)
+              : null;
+
+            return (
+              <div
+                key={q.id}
+                className={`p-4 sm:p-5 rounded-2xl border flex flex-col gap-3 ${
+                  isLightMode ? 'bg-white border-slate-200 shadow-xs' : 'bg-dark-surface border-slate-800'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-display font-black text-xs">
+                    CÂU {qIndex + 1}
+                  </span>
+
+                  <div className="flex items-center flex-wrap gap-2">
+                    <label className="flex items-center gap-1 text-xs font-bold">
+                      <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                      <select
+                        value={q.timeLimit}
+                        onChange={(e) => {
+                          const sec = Number(e.target.value);
+                          setEditingQuiz({
+                            ...editingQuiz,
+                            questions: editingQuiz.questions.map((item, i) =>
+                              i === qIndex ? { ...item, timeLimit: sec } : item
+                            ),
+                          });
+                        }}
+                        className={`px-2 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
+                          isLightMode ? 'bg-slate-50 border-slate-300' : 'bg-dark-canvas border-slate-700'
+                        }`}
+                      >
+                        {[10, 15, 20, 30, 45, 60].map((s) => (
+                          <option key={s} value={s}>
+                            {s} giây
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingQuiz({
+                          ...editingQuiz,
+                          questions: editingQuiz.questions.map((item, i) =>
+                            i === qIndex
+                              ? { ...item, pointsMultiplier: item.pointsMultiplier === 2 ? 1 : 2 }
+                              : item
+                          ),
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-black cursor-pointer ${
+                        q.pointsMultiplier === 2
+                          ? 'bg-amber-400 text-slate-950 border-amber-500'
+                          : isLightMode
+                            ? 'bg-slate-50 border-slate-300 text-slate-600'
+                            : 'bg-dark-canvas border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      {q.pointsMultiplier === 2 ? '⚡ x2 Điểm' : '1x Chuẩn'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttachingQuestionIdx(qIndex);
+                        questionImageInputRef.current?.click();
+                      }}
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                        isLightMode
+                          ? 'border-indigo-300 text-indigo-700 hover:bg-indigo-50'
+                          : 'border-indigo-500/40 text-indigo-300 hover:bg-indigo-950/40'
+                      }`}
+                    >
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      <span>{attachedImg ? 'Đổi ảnh' : 'Chèn ảnh'}</span>
+                    </button>
+
+                    {editingQuiz.questions.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingQuiz({
+                            ...editingQuiz,
+                            questions: editingQuiz.questions.filter((_, i) => i !== qIndex),
+                          })
+                        }
+                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/15 cursor-pointer"
+                        title="Xóa câu hỏi này"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Question Prompt Input */}
+                <input
+                  type="text"
+                  value={q.question}
+                  onChange={(e) =>
+                    setEditingQuiz({
+                      ...editingQuiz,
+                      questions: editingQuiz.questions.map((item, i) =>
+                        i === qIndex ? { ...item, question: e.target.value } : item
+                      ),
+                    })
+                  }
+                  placeholder="Nhập nội dung câu hỏi trắc nghiệm..."
+                  className={`w-full px-3.5 py-2.5 rounded-xl border font-bold text-sm sm:text-base outline-none ${
+                    isLightMode
+                      ? 'bg-slate-50 border-slate-300 text-light-ink'
+                      : 'bg-dark-canvas border-slate-700 text-dark-ink'
+                  }`}
+                />
+
+                {attachedImg && (
+                  <div className="relative w-44 h-28 rounded-xl bg-white border border-slate-300 p-1.5 flex items-center justify-center">
+                    <img src={attachedImg} alt="Hình câu hỏi" className="max-h-full max-w-full object-contain" />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingQuiz({
+                          ...editingQuiz,
+                          questions: editingQuiz.questions.map((item, i) =>
+                            i === qIndex ? { ...item, imageRef: undefined } : item
+                          ),
+                        })
+                      }
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white text-xs font-black flex items-center justify-center cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
+
+                {/* 4 Kahoot Answer Inputs */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {[0, 1, 2, 3].map((optIdx) => {
+                    const st = KAHOOT_OPTION_STYLES[optIdx];
+                    const isRight = q.correctIndex === optIdx;
+                    return (
+                      <div
+                        key={optIdx}
+                        className={`p-2 rounded-xl border-2 flex items-center gap-2 ${
+                          isRight
+                            ? 'border-emerald-500 bg-emerald-500/10'
+                            : isLightMode
+                              ? 'border-slate-200 bg-slate-50/50'
+                              : 'border-slate-800 bg-dark-canvas/60'
+                        }`}
+                      >
+                        <span
+                          style={{ backgroundColor: st.barColor }}
+                          className="w-8 h-8 rounded-lg text-white flex items-center justify-center font-black text-sm shrink-0"
+                        >
+                          {st.shape}
+                        </span>
+                        <input
+                          type="text"
+                          value={q.options[optIdx] || ''}
+                          onChange={(e) => {
+                            const nextOpts = [...q.options];
+                            while (nextOpts.length < 4) nextOpts.push('');
+                            nextOpts[optIdx] = e.target.value;
+                            setEditingQuiz({
+                              ...editingQuiz,
+                              questions: editingQuiz.questions.map((item, i) =>
+                                i === qIndex ? { ...item, options: nextOpts } : item
+                              ),
+                            });
+                          }}
+                          placeholder={`Đáp án ${st.label}${optIdx >= 2 ? ' (tùy chọn)' : ''}`}
+                          className="flex-1 bg-transparent text-xs sm:text-sm font-bold outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingQuiz({
+                              ...editingQuiz,
+                              questions: editingQuiz.questions.map((item, i) =>
+                                i === qIndex ? { ...item, correctIndex: optIdx } : item
+                              ),
+                            })
+                          }
+                          className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer shrink-0 ${
+                            isRight
+                              ? 'bg-emerald-500 text-slate-950'
+                              : isLightMode
+                                ? 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                                : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                          }`}
+                          title="Đánh dấu đây là đáp án đúng"
+                        >
+                          {isRight ? '✓ Đúng' : 'Chọn đúng'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() =>
+              setEditingQuiz({
+                ...editingQuiz,
+                questions: [
+                  ...editingQuiz.questions,
+                  {
+                    id: `qq_${Date.now()}_${editingQuiz.questions.length + 1}`,
+                    question: '',
+                    options: ['', '', '', ''],
+                    correctIndex: 0,
+                    timeLimit: 20,
+                    pointsMultiplier: 1,
+                  },
+                ],
+              })
+            }
+            className="py-3.5 rounded-2xl border-2 border-dashed border-indigo-400/60 hover:bg-indigo-500/10 font-display font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-5 h-5" />
+            <span>+ THÊM CÂU HỎI MỚI</span>
+          </button>
+        </div>
+
+        <input
+          ref={excelInputRef}
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          className="hidden"
+          onChange={handleImportExcelQuiz}
+        />
+        <input
+          ref={questionImageInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            if (f && attachingQuestionIdx !== null && editingQuiz) {
+              const compressed = await compressExerciseImage(f, 1100, 0.78);
+              const imgId = `quizimg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+              exerciseImageStorage.saveImageData(imgId, compressed);
+              setEditingQuiz({
+                ...editingQuiz,
+                questions: editingQuiz.questions.map((item, idx) =>
+                  idx === attachingQuestionIdx ? { ...item, imageRef: imgId } : item
+                ),
+              });
+            }
+            setAttachingQuestionIdx(null);
+            if (questionImageInputRef.current) questionImageInputRef.current.value = '';
+          }}
+        />
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // RENDER 3: QUIZ LIBRARY DASHBOARD
+  // ============================================================================
+  const visibleSets = quizSets.filter(
+    (s) => gradeFilter === 'all' || s.gradeKey === gradeFilter
+  );
+
+  return (
+    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col gap-4">
+      {/* Top Action Deck */}
+      <div
+        className={`px-4 py-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 ${
+          isLightMode ? 'deck-surface-light' : 'deck-surface-dark'
+        }`}
+      >
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="px-3 py-1 rounded-xl bg-amber-400 text-slate-950 font-display font-black text-xs sm:text-sm flex items-center gap-1.5">
+            <Zap className="w-4 h-4" />
+            <span>ĐẤU TRƯỜNG KAHOOT QR</span>
+          </span>
+
+          <div className="flex items-center gap-1 flex-wrap text-xs">
+            <button
+              type="button"
+              onClick={() => setGradeFilter('all')}
+              className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                gradeFilter === 'all'
+                  ? 'bg-primary text-on-primary'
+                  : isLightMode
+                    ? 'text-light-muted hover:bg-slate-200/70'
+                    : 'text-dark-muted hover:bg-dark-elevated'
+              }`}
+            >
+              Tất cả ({quizSets.length})
+            </button>
+            {(Object.keys(QUESTION_SET_LABELS) as QuestionSetKey[]).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setGradeFilter(k)}
+                className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                  gradeFilter === k
+                    ? 'bg-primary text-on-primary'
+                    : isLightMode
+                      ? 'text-light-muted hover:bg-slate-200/70'
+                      : 'text-dark-muted hover:bg-dark-elevated'
+                }`}
+              >
+                {QUESTION_SET_LABELS[k]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {onOpenStudentSimulator && (
+            <button
+              type="button"
+              onClick={() => onOpenStudentSimulator('')}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                isLightMode
+                  ? 'bg-white border-slate-300 text-light-ink hover:bg-slate-100'
+                  : 'bg-dark-elevated border-slate-700 text-dark-ink hover:bg-slate-800'
+              }`}
+            >
+              <Smartphone className="w-4 h-4 text-indigo-400" />
+              <span>Nhập PIN (Chế độ HS)</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={startCreateNewQuiz}
+            className="px-4 py-2 rounded-xl bg-secondary hover:bg-emerald-600 text-on-secondary font-display font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ Tạo bộ đề trắc nghiệm mới</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Quiz Set Cards Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {visibleSets.map((qs) => (
+          <div
+            key={qs.id}
+            className={`p-5 rounded-3xl border-2 flex flex-col justify-between gap-4 transition-all ${
+              isLightMode
+                ? 'bg-white border-slate-200 hover:border-indigo-400 shadow-sm'
+                : 'bg-dark-surface border-slate-800 hover:border-indigo-500/60 shadow-lg'
+            }`}
+          >
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400 font-display font-black text-xs">
+                  {QUESTION_SET_LABELS[qs.gradeKey]} · {qs.questions.length} câu hỏi
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingQuiz(JSON.parse(JSON.stringify(qs)) as QuizSet);
+                      setViewMode('editor');
+                    }}
+                    className="p-1.5 rounded-lg hover:bg-slate-500/15 cursor-pointer"
+                    title="Chỉnh sửa bộ đề"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  {quizSets.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`Xóa bộ đề "${qs.title}"?`)) {
+                          persistQuizSets(quizSets.filter((x) => x.id !== qs.id));
+                        }
+                      }}
+                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/15 cursor-pointer"
+                      title="Xóa bộ đề"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <h3 className="text-lg sm:text-xl font-display font-black leading-snug">
+                {qs.title}
+              </h3>
+
+              <p className={`text-xs line-clamp-2 ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
+                {qs.questions
+                  .slice(0, 2)
+                  .map((q, i) => `Câu ${i + 1}: ${q.question}`)
+                  .join(' · ')}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => startLiveHostSession(qs)}
+              className="w-full py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-display font-black text-sm sm:text-base flex items-center justify-center gap-2 shadow-md cursor-pointer active:scale-[0.99]"
+            >
+              <ZoomIn className="w-4 h-4 hidden" />
+              <Play className="w-4 h-4 fill-current" />
+              <span>MỞ PHÒNG QR · CHO LỚP THI NGAY</span>
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
