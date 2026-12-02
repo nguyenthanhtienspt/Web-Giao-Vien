@@ -58,9 +58,6 @@ import { ExerciseImageModal } from './ExerciseImageModal';
 const SpinningWheelGame = lazy(() =>
   import('./SpinningWheelGame').then((m) => ({ default: m.SpinningWheelGame }))
 );
-const MysteryBoxGame = lazy(() =>
-  import('./MysteryBoxGame').then((m) => ({ default: m.MysteryBoxGame }))
-);
 const DuckRaceGame = lazy(() =>
   import('./DuckRaceGame').then((m) => ({ default: m.DuckRaceGame }))
 );
@@ -71,7 +68,7 @@ const CarRaceGame = lazy(() =>
   import('./CarRaceGame').then((m) => ({ default: m.CarRaceGame }))
 );
 
-export type PickerGameType = 'digital' | 'wheelSpin' | 'mysteryBox' | 'duck' | 'marble' | 'car';
+export type PickerGameType = 'digital' | 'wheelSpin' | 'duck' | 'marble' | 'car';
 export type PriorityPoolFilter = 'all' | 'ungraded' | 'under2';
 
 interface RandomPickerTabProps {
@@ -123,7 +120,6 @@ const PRESET_QUESTIONS = [
 
 const GAME_OPTIONS: { id: PickerGameType; icon: string; label: string; activeBg: string }[] = [
   { id: 'wheelSpin', icon: '🎡', label: 'Vòng quay', activeBg: 'bg-amber-500 text-slate-950' },
-  { id: 'mysteryBox', icon: '🎁', label: 'Hộp quà', activeBg: 'bg-pink-600 text-white' },
   { id: 'digital', icon: '🎰', label: 'Nhảy số', activeBg: 'bg-indigo-600 text-white' },
   { id: 'duck', icon: '🦆', label: 'Đua vịt', activeBg: 'bg-orange-500 text-slate-950' },
   { id: 'marble', icon: '🔮', label: 'Plinko', activeBg: 'bg-purple-600 text-white' },
@@ -2027,20 +2023,6 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
             fallback={<div className="py-16 text-sm font-bold text-slate-400">Đang tải Vòng quay...</div>}
           >
             <SpinningWheelGame
-              candidates={pickerMode === 'numbers' ? remainingNumbers : remainingCustomItems}
-              batchCount={batchCount}
-              isLightMode={isLightMode && !isGameFullscreen}
-              studentNames={customList}
-              onSelectWinners={handleWinnersFromMiniGame}
-              isGameFullscreen={isGameFullscreen}
-              onToggleFullscreen={toggleGameFullscreen}
-            />
-          </Suspense>
-        ) : pickerGameType === 'mysteryBox' ? (
-          <Suspense
-            fallback={<div className="py-16 text-sm font-bold text-slate-400">Đang tải Hộp quà...</div>}
-          >
-            <MysteryBoxGame
               candidates={pickerMode === 'numbers' ? remainingNumbers : remainingCustomItems}
               batchCount={batchCount}
               isLightMode={isLightMode && !isGameFullscreen}
