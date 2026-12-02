@@ -6,7 +6,9 @@ import {
   ClassMonthlyRewardSpins,
   PrizeItem,
   PrizeHistoryEntry,
+  ExerciseImageItem,
 } from '../types';
+import { exerciseImageStorage } from './exerciseImageStorage';
 
 export const SCORE_GROUP_PALETTES = [
   { color: 'border-blue-500', badgeColor: 'bg-blue-600' },
@@ -114,15 +116,37 @@ export function detectQuestionSetForClassName(className?: string): QuestionSetKe
 export function parseQuestionWithAnswer(rawLine: string): {
   question: string;
   answer: string | null;
+  imageRef: string | null;
 } {
-  const trimmed = rawLine.trim();
-  const pipeIdx = trimmed.indexOf('|');
-  if (pipeIdx !== -1) {
-    const q = trimmed.slice(0, pipeIdx).trim();
-    const a = trimmed.slice(pipeIdx + 1).trim();
-    return { question: q || trimmed, answer: a.length > 0 ? a : null };
+  let working = rawLine.trim();
+  let imageRef: string | null = null;
+
+  const imgMatch = working.match(/\[img:([^\]]+)\]/i);
+  if (imgMatch) {
+    imageRef = imgMatch[1].trim() || null;
+    working = working.replace(/\[img:[^\]]+\]/gi, '').trim();
   }
-  return { question: trimmed, answer: null };
+
+  const pipeIdx = working.indexOf('|');
+  if (pipeIdx !== -1) {
+    const q = working.slice(0, pipeIdx).trim();
+    const a = working.slice(pipeIdx + 1).trim();
+    return {
+      question: q || working,
+      answer: a.length > 0 ? a : null,
+      imageRef,
+    };
+  }
+  return { question: working, answer: null, imageRef };
+}
+
+export function attachImageRefToQuestionLine(
+  rawLine: string,
+  imageRef: string | null
+): string {
+  const cleaned = rawLine.replace(/\s*\[img:[^\]]+\]/gi, '').trim();
+  if (!imageRef || !imageRef.trim()) return cleaned;
+  return `${cleaned} [img:${imageRef.trim()}]`.trim();
 }
 
 export function getTodayShortLabel(): string {
@@ -223,16 +247,29 @@ export function createDefaultQuestionSets(): Record<QuestionSetKey, string[]> {
   };
 }
 
+const MAX_CLOUD_CELL_IMAGE_CHARS = 44000;
+
 export function flattenQuestionSetsForCloud(
   state: QuestionBankState,
   prizes?: PrizeItem[]
 ): string[] {
   const lines: string[] = [];
+  const referencedImageIds = new Set<string>();
+
   (Object.keys(QUESTION_SET_LABELS) as QuestionSetKey[]).forEach((key) => {
     const arr = state.sets[key] || [];
     arr.forEach((q) => {
       const clean = q.trim();
       if (!clean) return;
+      const parsed = parseQuestionWithAnswer(clean);
+      if (
+        parsed.imageRef &&
+        !parsed.imageRef.startsWith('http://') &&
+        !parsed.imageRef.startsWith('https://') &&
+        !parsed.imageRef.startsWith('data:')
+      ) {
+        referencedImageIds.add(parsed.imageRef);
+      }
       if (key === 'chung') {
         lines.push(clean);
       } else {
@@ -251,6 +288,38 @@ export function flattenQuestionSetsForCloud(
     });
   }
 
+  // Sync Question-attached images that fit safely inside Google Sheet 50k cell limit
+  const storedMap = exerciseImageStorage.getAllStoredImagesMap();
+  referencedImageIds.forEach((imgId) => {
+    const dataUrl = storedMap[imgId];
+    if (dataUrl && dataUrl.length <= MAX_CLOUD_CELL_IMAGE_CHARS) {
+      lines.push(`[anh_bt] ${imgId} | ${dataUrl}`);
+    }
+  });
+
+  // Sync Quick Exercise Image Deck items that fit safely inside 50k cell limit
+  const deck = exerciseImageStorage.getDeck();
+  if (deck.items.length > 0) {
+    lines.push(
+      `[cau_hinh_anh_bt] ${JSON.stringify({
+        enabled: deck.enabled,
+        autoAdvance: deck.autoAdvance,
+        activeIndex: deck.activeIndex,
+      })}`
+    );
+    deck.items.forEach((item) => {
+      if (item.imageUrl && item.imageUrl.length <= MAX_CLOUD_CELL_IMAGE_CHARS) {
+        const meta = JSON.stringify({
+          id: item.id,
+          caption: item.caption,
+          answer: item.answer || '',
+          createdAt: item.createdAt,
+        });
+        lines.push(`[bo_anh_bt] ${meta} | ${item.imageUrl}`);
+      }
+    });
+  }
+
   return lines;
 }
 
@@ -266,10 +335,58 @@ export function parseCloudQuestionsAndPrizes(lines: string[]): {
     khoi9: [],
   };
   const parsedPrizes: PrizeItem[] = [];
+  const cloudDeckItems: ExerciseImageItem[] = [];
+  let cloudDeckCfg: { enabled?: boolean; autoAdvance?: boolean; activeIndex?: number } | null =
+    null;
 
   lines.forEach((raw, idx) => {
     const trimmed = String(raw || '').trim();
     if (!trimmed) return;
+
+    const qImgMatch = trimmed.match(/^\[anh_bt\]\s*([^|]+)\|\s*(.+)$/i);
+    if (qImgMatch) {
+      const imgId = qImgMatch[1].trim();
+      const imgUrl = qImgMatch[2].trim();
+      if (imgId && imgUrl) {
+        exerciseImageStorage.saveImageData(imgId, imgUrl);
+      }
+      return;
+    }
+
+    const deckCfgMatch = trimmed.match(/^\[cau_hinh_anh_bt\]\s*(.+)$/i);
+    if (deckCfgMatch) {
+      try {
+        cloudDeckCfg = JSON.parse(deckCfgMatch[1].trim());
+      } catch {
+        // Ignore malformed config
+      }
+      return;
+    }
+
+    const deckItemMatch = trimmed.match(/^\[bo_anh_bt\]\s*(\{.+?\})\s*\|\s*(.+)$/i);
+    if (deckItemMatch) {
+      try {
+        const meta = JSON.parse(deckItemMatch[1]) as {
+          id?: string;
+          caption?: string;
+          answer?: string;
+          createdAt?: number;
+        };
+        const imgUrl = deckItemMatch[2].trim();
+        if (imgUrl) {
+          cloudDeckItems.push({
+            id: meta.id || `deck_cloud_${idx}`,
+            caption: String(meta.caption || ''),
+            answer: meta.answer ? String(meta.answer) : undefined,
+            imageUrl: imgUrl,
+            createdAt: Number(meta.createdAt) || Date.now(),
+          });
+        }
+      } catch {
+        // Ignore malformed item
+      }
+      return;
+    }
 
     const prizeMatch = trimmed.match(/^\[qua_thuong\]\s*(.+)$/i);
     if (prizeMatch) {
@@ -318,6 +435,20 @@ export function parseCloudQuestionsAndPrizes(lines: string[]): {
     sets.khoi9.length === 0
   ) {
     sets.chung = [...DEFAULT_QUESTIONS];
+  }
+
+  if (cloudDeckItems.length > 0) {
+    const cfg = (cloudDeckCfg || {}) as {
+      enabled?: boolean;
+      autoAdvance?: boolean;
+      activeIndex?: number;
+    };
+    exerciseImageStorage.saveDeck({
+      enabled: cfg.enabled !== false,
+      autoAdvance: Boolean(cfg.autoAdvance),
+      activeIndex: typeof cfg.activeIndex === 'number' ? cfg.activeIndex : 0,
+      items: cloudDeckItems,
+    });
   }
 
   return {

@@ -73,3 +73,22 @@ export interface TimerSnapshot {
   isRunning: boolean;
   isTimeUp: boolean;
 }
+
+export interface ExerciseImageItem {
+  id: string;
+  /** Optional title or exercise prompt (e.g. "Bài 1: Tính góc x") */
+  caption: string;
+  /** Optional hidden answer for 1-click reveal on projector */
+  answer?: string;
+  /** Data URL (compressed WebP/JPEG) or external https:// URL */
+  imageUrl: string;
+  createdAt: number;
+}
+
+export interface ExerciseImageDeckState {
+  enabled: boolean;
+  /** Automatically advance to next image on each new student pick */
+  autoAdvance: boolean;
+  activeIndex: number;
+  items: ExerciseImageItem[];
+}
