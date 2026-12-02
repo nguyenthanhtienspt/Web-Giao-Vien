@@ -11,6 +11,8 @@ import {
   CheckCircle2,
   ArrowUp,
   ArrowDown,
+  FileText,
+  Plus,
 } from 'lucide-react';
 import { ExerciseImageDeckState, ExerciseImageItem } from '../types';
 import { compressExerciseImage } from '../services/exerciseImageStorage';
@@ -35,11 +37,15 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
   const [activeIndex, setActiveIndex] = useState<number>(deck.activeIndex);
   const [items, setItems] = useState<ExerciseImageItem[]>(deck.items);
   const [urlInput, setUrlInput] = useState<string>('');
+  const [textExerciseInput, setTextExerciseInput] = useState<string>('');
+  const [textAnswerInput, setTextAnswerInput] = useState<string>('');
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [statusHint, setStatusHint] = useState<string | null>(null);
+  const [attachingItemIdx, setAttachingItemIdx] = useState<number | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const singleItemFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -48,6 +54,8 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
       setActiveIndex(deck.activeIndex);
       setItems(deck.items);
       setUrlInput('');
+      setTextExerciseInput('');
+      setTextAnswerInput('');
       setStatusHint(null);
     }
   }, [isOpen, deck]);
@@ -119,7 +127,7 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
           return merged;
         });
         setEnabled(true);
-        flashHint(customMsg || `Đã thêm ${added.length} hình ảnh bài tập!`);
+        flashHint(customMsg || `Đã thêm ${added.length} bài tập hình ảnh!`);
       }
     } catch {
       flashHint('Không thể đọc file ảnh, vui lòng thử ảnh PNG/JPG khác.');
@@ -127,6 +135,43 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
       setIsProcessing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const handleAttachImageToExistingItem = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || attachingItemIdx === null) return;
+    try {
+      const compressed = await compressExerciseImage(file, 1350, 0.82);
+      setItems((prev) =>
+        prev.map((it, idx) => (idx === attachingItemIdx ? { ...it, imageUrl: compressed } : it))
+      );
+      flashHint('Đã đính kèm hình ảnh cho bài tập!');
+    } finally {
+      setAttachingItemIdx(null);
+      if (singleItemFileRef.current) singleItemFileRef.current.value = '';
+    }
+  };
+
+  const handleAddTextExercise = (e: React.FormEvent) => {
+    e.preventDefault();
+    const prompt = textExerciseInput.trim();
+    if (!prompt) return;
+    const newItem: ExerciseImageItem = {
+      id: `deck_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      caption: prompt,
+      answer: textAnswerInput.trim(),
+      imageUrl: '',
+      createdAt: Date.now(),
+    };
+    setItems((prev) => {
+      const merged = [...prev, newItem];
+      if (prev.length === 0) setActiveIndex(0);
+      return merged;
+    });
+    setEnabled(true);
+    setTextExerciseInput('');
+    setTextAnswerInput('');
+    flashHint('Đã thêm bài tập chữ vào danh sách chiếu trước khi quay!');
   };
 
   const handleAddByUrl = (e: React.FormEvent) => {
@@ -162,6 +207,12 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
     );
   };
 
+  const clearItemImage = (idx: number) => {
+    setItems((prev) =>
+      prev.map((it, i) => (i === idx ? { ...it, imageUrl: '' } : it))
+    );
+  };
+
   const moveItem = (idx: number, dir: -1 | 1) => {
     const target = idx + dir;
     if (target < 0 || target >= items.length) return;
@@ -185,13 +236,16 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
   };
 
   const handleSave = () => {
+    const validItems = items.filter(
+      (it) => Boolean(it.imageUrl) || it.caption.trim().length > 0
+    );
     const safeIdx =
-      items.length > 0 ? Math.min(Math.max(0, activeIndex), items.length - 1) : 0;
+      validItems.length > 0 ? Math.min(Math.max(0, activeIndex), validItems.length - 1) : 0;
     onSaveDeck({
-      enabled: items.length > 0 ? enabled : false,
+      enabled: validItems.length > 0 ? enabled : false,
       autoAdvance,
       activeIndex: safeIdx,
-      items,
+      items: validItems,
     });
     onClose();
   };
@@ -209,10 +263,10 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
             <ImagePlus className="w-7 h-7 shrink-0" />
             <div>
               <h3 className="text-base sm:text-xl font-display font-black uppercase">
-                CHÈN HÌNH ẢNH BÀI TẬP KHI GỌI TÊN HỌC SINH
+                SOẠN &amp; CHÈN BÀI TẬP TRƯỚC KHI QUAY NGẪU NHIÊN
               </h3>
               <p className="text-xs font-bold opacity-90">
-                Chụp màn hình đề bài từ Word / PDF / SGK rồi bấm Ctrl+V để dán ngay · Hiển thị rõ nét trên màn chiếu
+                Đề bài hiện sẵn trên màn chiếu để cả lớp cùng suy nghĩ nháp trước · Sau đó mới bấm Quay gọi tên!
               </p>
             </div>
           </div>
@@ -226,10 +280,10 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1 flex flex-col gap-4">
+        <div className="p-4 sm:p-5 overflow-y-auto flex-1 flex flex-col gap-3.5">
           {/* Mode Toggles */}
           <div
-            className={`p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
+            className={`p-3 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
               isLightMode ? 'bg-light-canvas border-slate-200' : 'bg-dark-canvas/70 border-slate-800'
             }`}
           >
@@ -240,12 +294,12 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
                 onChange={(e) => setEnabled(e.target.checked)}
                 className="w-4 h-4 rounded accent-indigo-600 cursor-pointer"
               />
-              <span>Hiện ảnh bài tập khi gọi trúng học sinh</span>
+              <span>Chiếu bài tập trên sân khấu trước khi quay &amp; kèm theo tên học sinh</span>
             </label>
 
             <label
               className="flex items-center gap-2 text-xs font-bold cursor-pointer"
-              title="Nếu có nhiều ảnh (Bài 1, Bài 2, Bài 3...), mỗi lượt gọi học sinh mới sẽ tự động chuyển sang ảnh bài kế tiếp"
+              title="Khi đóng bảng kết quả của học sinh vừa gọi, hệ thống tự chuyển sang Bài tiếp theo cho lượt quay mới"
             >
               <input
                 type="checkbox"
@@ -253,11 +307,56 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
                 onChange={(e) => setAutoAdvance(e.target.checked)}
                 className="w-4 h-4 rounded accent-emerald-600 cursor-pointer"
               />
-              <span>Tự chuyển sang ảnh kế tiếp sau mỗi lượt gọi</span>
+              <span>Tự qua bài kế tiếp sau mỗi lượt gọi xong</span>
             </label>
           </div>
 
-          {/* Dropzone + Ctrl+V Paste + File Picker */}
+          {/* 1. Quick Add Text Exercise */}
+          <form
+            onSubmit={handleAddTextExercise}
+            className={`p-3.5 rounded-2xl border flex flex-col gap-2 ${
+              isLightMode ? 'bg-amber-50/60 border-amber-200' : 'bg-amber-500/10 border-amber-500/30'
+            }`}
+          >
+            <span className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5 text-amber-500">
+              <FileText className="w-3.5 h-3.5" />
+              <span>Cách 1: Nhập nhanh đề bài dạng chữ</span>
+            </span>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input
+                type="text"
+                value={textExerciseInput}
+                onChange={(e) => setTextExerciseInput(e.target.value)}
+                placeholder="Nhập đề bài / yêu cầu (VD: Bài 1: Giải phương trình 3x - 9 = 0)"
+                className={`flex-1 px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold outline-none ${
+                  isLightMode
+                    ? 'bg-white border-slate-300 text-light-ink'
+                    : 'bg-dark-surface border-slate-700 text-dark-ink'
+                }`}
+              />
+              <input
+                type="text"
+                value={textAnswerInput}
+                onChange={(e) => setTextAnswerInput(e.target.value)}
+                placeholder="Đáp án ẩn (tùy chọn)"
+                className={`sm:w-48 px-3 py-2 rounded-xl border text-xs outline-none ${
+                  isLightMode
+                    ? 'bg-white border-emerald-300 text-emerald-950'
+                    : 'bg-dark-surface border-emerald-700/60 text-emerald-200'
+                }`}
+              />
+              <button
+                type="submit"
+                disabled={!textExerciseInput.trim()}
+                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-display font-black text-xs flex items-center justify-center gap-1 cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Thêm bài</span>
+              </button>
+            </div>
+          </form>
+
+          {/* 2. Dropzone + Ctrl+V Paste + File Picker for Exercise Images */}
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -270,7 +369,7 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
               const dropped = Array.from(e.dataTransfer.files || []);
               void appendImageFiles(dropped);
             }}
-            className={`p-5 rounded-2xl border-2 border-dashed text-center flex flex-col items-center gap-2.5 transition-colors ${
+            className={`p-4 rounded-2xl border-2 border-dashed text-center flex flex-col items-center gap-2 transition-colors ${
               isDragging
                 ? 'border-secondary bg-emerald-500/15'
                 : isLightMode
@@ -289,27 +388,34 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
               }}
               className="hidden"
             />
+            <input
+              ref={singleItemFileRef}
+              type="file"
+              accept="image/*"
+              onChange={handleAttachImageToExistingItem}
+              className="hidden"
+            />
 
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isProcessing}
-                className="px-4 py-2.5 rounded-xl bg-primary hover:bg-indigo-500 text-on-primary font-display font-black text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-primary hover:bg-indigo-500 text-on-primary font-display font-black text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer"
               >
                 <ImagePlus className="w-4 h-4" />
-                <span>{isProcessing ? 'Đang nén ảnh sắc nét...' : 'Chọn ảnh bài tập từ máy (1 hoặc nhiều ảnh)'}</span>
+                <span>{isProcessing ? 'Đang nén ảnh...' : 'Cách 2: Chọn ảnh đề bài từ máy (1 hoặc nhiều ảnh)'}</span>
               </button>
 
               <div
-                className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
+                className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${
                   isLightMode
                     ? 'bg-white border-slate-300 text-light-ink'
                     : 'bg-dark-surface border-slate-700 text-amber-300'
                 }`}
               >
                 <ClipboardPaste className="w-4 h-4 shrink-0" />
-                <span>Hoặc bấm <strong>Ctrl + V</strong> (Cmd + V) để dán ảnh vừa chụp màn hình!</span>
+                <span>Hoặc nhấn <strong>Ctrl + V</strong> để dán ảnh vừa chụp màn hình!</span>
               </div>
             </div>
 
@@ -344,26 +450,25 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
             </div>
           )}
 
-          {/* Exercise Image List */}
+          {/* Exercise List */}
           {items.length === 0 ? (
             <div
-              className={`py-6 rounded-2xl border text-center text-xs sm:text-sm ${
+              className={`py-5 rounded-2xl border text-center text-xs sm:text-sm ${
                 isLightMode
                   ? 'bg-slate-50 border-slate-200 text-light-muted'
                   : 'bg-dark-canvas/50 border-slate-800 text-dark-muted'
               }`}
             >
-              Chưa có hình ảnh bài tập nào. Thầy có thể cắt ảnh đề bài bằng{' '}
-              <strong>Win + Shift + S</strong> (hoặc <strong>Cmd + Shift + 4</strong>) rồi bấm{' '}
-              <strong>Ctrl + V</strong> ngay tại đây!
+              Chưa có bài tập nào. Thầy có thể gõ đề bài ở trên hoặc chụp màn hình rồi nhấn{' '}
+              <strong>Ctrl + V</strong> ngay!
             </div>
           ) : (
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-black uppercase tracking-wider flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                   <span>
-                    Danh sách ảnh bài tập ({items.length} ảnh · Bấm chọn ảnh sẽ chiếu tiếp theo):
+                    Danh sách bài tập ({items.length} bài · Bấm chọn bài sẽ chiếu trước khi quay):
                   </span>
                 </span>
                 <button
@@ -380,7 +485,7 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
                 </button>
               </div>
 
-              <div className="flex flex-col gap-2.5 max-h-[36vh] overflow-y-auto pr-1">
+              <div className="flex flex-col gap-2.5 max-h-[32vh] overflow-y-auto pr-1">
                 {items.map((item, idx) => {
                   const isCurrent = idx === activeIndex;
                   return (
@@ -396,25 +501,48 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
                             : 'bg-dark-canvas/60 border-slate-800'
                       }`}
                     >
-                      {/* Clickable Thumbnail */}
-                      <button
-                        type="button"
-                        onClick={() => setActiveIndex(idx)}
-                        className="relative w-full sm:w-36 h-24 rounded-xl bg-white border border-slate-300 overflow-hidden shrink-0 flex items-center justify-center cursor-pointer group"
-                        title="Bấm để chọn chiếu bài tập này cho học sinh tiếp theo"
-                      >
-                        <img
-                          src={item.imageUrl}
-                          alt={item.caption || `Bài ${idx + 1}`}
-                          className="max-w-full max-h-full object-contain"
-                        />
-                        {isCurrent && (
-                          <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 font-display font-black text-[10px] flex items-center gap-1 shadow">
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>Đang chọn</span>
-                          </span>
-                        )}
-                      </button>
+                      {/* Thumbnail or Attach Image Slot */}
+                      {item.imageUrl ? (
+                        <div className="relative w-full sm:w-32 h-20 rounded-xl bg-white border border-slate-300 overflow-hidden shrink-0 flex items-center justify-center">
+                          <img
+                            src={item.imageUrl}
+                            alt={item.caption || `Bài ${idx + 1}`}
+                            onClick={() => setActiveIndex(idx)}
+                            className="max-w-full max-h-full object-contain cursor-pointer"
+                          />
+                          {isCurrent && (
+                            <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-display font-black text-[10px] flex items-center gap-0.5 shadow">
+                              <CheckCircle2 className="w-2.5 h-2.5" />
+                              <span>Chiếu</span>
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => clearItemImage(idx)}
+                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-rose-600 text-white text-xs font-black flex items-center justify-center cursor-pointer shadow"
+                            title="Gỡ ảnh khỏi bài này"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttachingItemIdx(idx);
+                            singleItemFileRef.current?.click();
+                          }}
+                          className={`w-full sm:w-32 h-20 rounded-xl border border-dashed shrink-0 flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${
+                            isLightMode
+                              ? 'border-indigo-300 text-indigo-700 hover:bg-indigo-50'
+                              : 'border-indigo-500/40 text-indigo-300 hover:bg-indigo-950/40'
+                          }`}
+                          title="Đính kèm thêm hình ảnh cho bài tập chữ này"
+                        >
+                          <ImagePlus className="w-4 h-4" />
+                          <span>+ Gắn thêm ảnh</span>
+                        </button>
+                      )}
 
                       {/* Caption & Optional Hidden Answer */}
                       <div className="flex-1 w-full flex flex-col gap-2 min-w-0">
@@ -426,7 +554,7 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
                             type="text"
                             value={item.caption}
                             onChange={(e) => updateItemField(idx, 'caption', e.target.value)}
-                            placeholder="Tiêu đề / Yêu cầu ngắn (VD: Bài 2a - Giải phương trình)"
+                            placeholder="Đề bài / Yêu cầu (VD: Bài 2a - Giải phương trình)"
                             className={`flex-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold outline-none ${
                               isLightMode
                                 ? 'bg-white border-slate-300 text-light-ink'
@@ -441,7 +569,7 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
                             type="text"
                             value={item.answer || ''}
                             onChange={(e) => updateItemField(idx, 'answer', e.target.value)}
-                            placeholder="Đáp án ẩn tùy chọn (bấm 'Lật đáp án' trên màn chiếu mới hiện)"
+                            placeholder="Đáp án ẩn tùy chọn (bấm 'Lật đáp án' mới hiện)"
                             className={`flex-1 px-2.5 py-1.5 rounded-lg border text-xs outline-none ${
                               isLightMode
                                 ? 'bg-emerald-50/60 border-emerald-200 text-emerald-950'
@@ -451,7 +579,7 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Order & Delete Actions */}
+                      {/* Order & Select Actions */}
                       <div className="flex sm:flex-col items-center gap-1 shrink-0 self-end sm:self-center">
                         <button
                           type="button"
@@ -489,7 +617,7 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
                             type="button"
                             onClick={() => removeItem(idx)}
                             className="p-1 rounded-lg text-rose-500 hover:bg-rose-500/15 cursor-pointer"
-                            title="Xóa ảnh này"
+                            title="Xóa bài này"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -510,7 +638,7 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
           }`}
         >
           <span className={`text-xs font-bold ${isLightMode ? 'text-light-muted' : 'text-dark-muted'}`}>
-            💡 Mẹo nhanh: Ngay ngoài màn hình Gọi Tên, Thầy cũng có thể nhấn <strong>Ctrl + V</strong> để dán nhanh ảnh vừa chụp!
+            💡 Đề bài đang chọn sẽ hiện sẵn ngay trên Vòng quay / Trò chơi để cả lớp làm bài trước khi quay!
           </span>
 
           <div className="flex items-center gap-2 ml-auto">
@@ -531,7 +659,7 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
               className="px-5 py-2 rounded-xl bg-secondary hover:bg-emerald-600 text-on-secondary font-display font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-md cursor-pointer"
             >
               <Check className="w-4 h-4" />
-              <span>Lưu &amp; Áp dụng ({items.length} ảnh)</span>
+              <span>Chiếu lên sân khấu ({items.length} bài)</span>
             </button>
           </div>
         </div>

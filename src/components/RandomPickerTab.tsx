@@ -184,19 +184,30 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
   const [currentPickedQuestion, setCurrentPickedQuestion] = useState<string | null>(null);
   const [isAnswerRevealed, setIsAnswerRevealed] = useState<boolean>(false);
 
-  // Quick Exercise Image Deck + Fullscreen Projector Zoom Lightbox state
+  // Quick Exercise Image Deck + Inline Pre-Spin Composer + Fullscreen Projector Zoom Lightbox
   const [exerciseDeck, setExerciseDeck] = useState<ExerciseImageDeckState>(() =>
     exerciseImageStorage.getDeck()
   );
   const [isExerciseModalOpen, setIsExerciseModalOpen] = useState<boolean>(false);
   const [pickedDeckIndex, setPickedDeckIndex] = useState<number | null>(null);
   const [isDeckAnswerRevealed, setIsDeckAnswerRevealed] = useState<boolean>(false);
+  const [isPreSpinCollapsed, setIsPreSpinCollapsed] = useState<boolean>(false);
+
+  // Inline Pre-Spin Quick Composer state (insert exercise right above the wheel BEFORE spinning)
+  const [isQuickComposerOpen, setIsQuickComposerOpen] = useState<boolean>(false);
+  const [quickPromptDraft, setQuickPromptDraft] = useState<string>('');
+  const [quickAnswerDraft, setQuickAnswerDraft] = useState<string>('');
+  const [quickImageDraft, setQuickImageDraft] = useState<string>('');
+
   const [zoomLightbox, setZoomLightbox] = useState<{
     imageUrl: string;
     caption: string;
+    answer?: string;
     scale: number;
   } | null>(null);
   const quickStageImgInputRef = useRef<HTMLInputElement | null>(null);
+  const quickComposerImgInputRef = useRef<HTMLInputElement | null>(null);
+  const hasUsedCurrentPreSpinRef = useRef<boolean>(false);
 
   useEffect(() => {
     return exerciseImageStorage.subscribe(() => {
@@ -207,8 +218,10 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
   const handleSaveExerciseDeck = (next: ExerciseImageDeckState) => {
     setExerciseDeck(next);
     exerciseImageStorage.saveDeck(next);
+    hasUsedCurrentPreSpinRef.current = false;
     if (next.enabled && next.items.length > 0) {
       setPickedDeckIndex(next.activeIndex);
+      setIsPreSpinCollapsed(false);
     } else if (!next.enabled) {
       setPickedDeckIndex(null);
       setIsDeckAnswerRevealed(false);
@@ -216,7 +229,10 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
     onQuestionBankChanged?.();
   };
 
-  const quickAppendStageImageFile = async (file: File, sourceLabel = 'Đã chèn ảnh bài tập!') => {
+  const quickAppendStageImageFile = async (
+    file: File,
+    sourceLabel = 'Đã chèn bài tập lên sân khấu trước khi quay!'
+  ) => {
     if (!file.type.startsWith('image/')) return;
     try {
       const compressed = await compressExerciseImage(file, 1350, 0.82);
@@ -239,6 +255,8 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
       exerciseImageStorage.saveDeck(updatedDeck);
       setPickedDeckIndex(nextIdx);
       setIsDeckAnswerRevealed(false);
+      setIsPreSpinCollapsed(false);
+      hasUsedCurrentPreSpinRef.current = false;
       onQuestionBankChanged?.();
       setAwardedFeedback(`🖼️ ${sourceLabel}`);
       window.setTimeout(() => setAwardedFeedback(null), 2800);
@@ -247,27 +265,98 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
     }
   };
 
-  const prepareExerciseForNewPick = () => {
+  const handleSubmitQuickPreSpinExercise = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickPromptDraft.trim() && !quickImageDraft) return;
+    const current = exerciseImageStorage.getDeck();
+    const nextIdx = current.items.length;
+    const newItem: ExerciseImageItem = {
+      id: `deck_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      caption: quickPromptDraft.trim() || `Bài tập ${nextIdx + 1}`,
+      answer: quickAnswerDraft.trim(),
+      imageUrl: quickImageDraft,
+      createdAt: Date.now(),
+    };
+    const updatedDeck: ExerciseImageDeckState = {
+      enabled: true,
+      autoAdvance: current.autoAdvance,
+      activeIndex: nextIdx,
+      items: [...current.items, newItem],
+    };
+    setExerciseDeck(updatedDeck);
+    exerciseImageStorage.saveDeck(updatedDeck);
+    setPickedDeckIndex(nextIdx);
+    setIsDeckAnswerRevealed(false);
+    setIsPreSpinCollapsed(false);
+    setIsQuickComposerOpen(false);
+    setQuickPromptDraft('');
+    setQuickAnswerDraft('');
+    setQuickImageDraft('');
+    hasUsedCurrentPreSpinRef.current = false;
+    onQuestionBankChanged?.();
+    setAwardedFeedback('📌 Đã chiếu đề bài lên bảng! Cả lớp chuẩn bị trước khi quay gọi tên.');
+    window.setTimeout(() => setAwardedFeedback(null), 3000);
+  };
+
+  /**
+   * Lock the currently displayed Pre-Spin Exercise onto the newly picked student!
+   * Only advances BEFORE a subsequent Digital Roll if the previous pick already used it;
+   * for Mini-Games with Winner Modal, advancement happens when closing the Winner Modal.
+   */
+  const prepareExerciseForNewPick = (isDigitalMode = false) => {
     setIsDeckAnswerRevealed(false);
     const latestDeck = exerciseImageStorage.getDeck();
     if (!latestDeck.enabled || latestDeck.items.length === 0) {
       setPickedDeckIndex(null);
       return;
     }
-    const chosenIdx = Math.min(
+
+    let chosenIdx = Math.min(
       Math.max(0, latestDeck.activeIndex),
       latestDeck.items.length - 1
     );
-    setPickedDeckIndex(chosenIdx);
 
-    if (latestDeck.autoAdvance && latestDeck.items.length > 1) {
-      const nextActive = (chosenIdx + 1) % latestDeck.items.length;
+    // In Digital Roll (no modal dismiss step), if the current pre-spin exercise was already used
+    // on the previous roll and autoAdvance is ON, step to the next exercise now.
+    if (isDigitalMode && hasUsedCurrentPreSpinRef.current && latestDeck.autoAdvance && latestDeck.items.length > 1) {
+      chosenIdx = (chosenIdx + 1) % latestDeck.items.length;
       const advancedDeck: ExerciseImageDeckState = {
         ...latestDeck,
-        activeIndex: nextActive,
+        activeIndex: chosenIdx,
       };
       setExerciseDeck(advancedDeck);
       exerciseImageStorage.saveDeck(advancedDeck);
+    }
+
+    setPickedDeckIndex(chosenIdx);
+    hasUsedCurrentPreSpinRef.current = true;
+  };
+
+  // Dismiss Winner Modal and, if autoAdvance or Question Bank is active, prepare the NEXT pre-spin exercise on stage!
+  const dismissWinnerNotification = () => {
+    setWinnerNotification(null);
+    setIsDeckAnswerRevealed(false);
+    setIsAnswerRevealed(false);
+
+    const latestDeck = exerciseImageStorage.getDeck();
+    if (latestDeck.enabled && latestDeck.autoAdvance && latestDeck.items.length > 1) {
+      const baseIdx =
+        pickedDeckIndex !== null && pickedDeckIndex < latestDeck.items.length
+          ? pickedDeckIndex
+          : latestDeck.activeIndex;
+      const nextIdx = (baseIdx + 1) % latestDeck.items.length;
+      const advancedDeck: ExerciseImageDeckState = {
+        ...latestDeck,
+        activeIndex: nextIdx,
+      };
+      setExerciseDeck(advancedDeck);
+      exerciseImageStorage.saveDeck(advancedDeck);
+      setPickedDeckIndex(nextIdx);
+      hasUsedCurrentPreSpinRef.current = false;
+    }
+
+    if (questionBank.enabled) {
+      drawNextQuestion();
     }
   };
 
@@ -300,6 +389,15 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
     if (!next.enabled) {
       setCurrentPickedQuestion(null);
       setIsAnswerRevealed(false);
+    } else if (!currentPickedQuestion) {
+      // Pre-draw a question immediately so the class can read it BEFORE spinning!
+      const setKey = resolveEffectiveQuestionSet(next);
+      const allQs = next.sets[setKey] || [];
+      if (allQs.length > 0) {
+        const chosen = allQs[Math.floor(Math.random() * allQs.length)];
+        setCurrentPickedQuestion(chosen);
+        setIsAnswerRevealed(false);
+      }
     }
     onQuestionBankChanged?.();
   };
@@ -483,12 +581,22 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
       icon: gameMeta ? gameMeta.icon : '🎉',
       winners: resolvedWinners,
     });
-    drawNextQuestion();
-    prepareExerciseForNewPick();
+    if (questionBank.enabled && !currentPickedQuestion) {
+      drawNextQuestion();
+    }
+    prepareExerciseForNewPick(false);
   };
 
   useEffect(() => {
-    setQuestionBank(classroomStateStorage.getQuestionBank());
+    const qb = classroomStateStorage.getQuestionBank();
+    setQuestionBank(qb);
+    if (qb.enabled && !currentPickedQuestion) {
+      const setKey = resolveEffectiveQuestionSet(qb);
+      const list = qb.sets[setKey] || [];
+      if (list.length > 0) {
+        setCurrentPickedQuestion(list[Math.floor(Math.random() * list.length)]);
+      }
+    }
   }, [customList, activeClass?.id]);
 
   useEffect(() => {
@@ -499,10 +607,21 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
     setCurrentDisplayItem(null);
     setLatestPicksNumbers([]);
     setLatestPickedItems([]);
-    setCurrentPickedQuestion(null);
     setIsAnswerRevealed(false);
+    setIsDeckAnswerRevealed(false);
+    hasUsedCurrentPreSpinRef.current = false;
     setPriorityFilter('all');
     resetTurnGrading();
+    const qb = classroomStateStorage.getQuestionBank();
+    if (qb.enabled) {
+      const setKey = resolveEffectiveQuestionSet(qb);
+      const list = qb.sets[setKey] || [];
+      setCurrentPickedQuestion(
+        list.length > 0 ? list[Math.floor(Math.random() * list.length)] : null
+      );
+    } else {
+      setCurrentPickedQuestion(null);
+    }
     if (customList.length > 0) {
       setPickerMode('customList');
     }
@@ -566,35 +685,41 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
     setEditorText(customList.join('\n'));
   }, [customList]);
 
-  // Instant Ctrl+V / Cmd+V screenshot paste anywhere on RandomPickerTab (outside modals/inputs)
+  // Instant Ctrl+V / Cmd+V screenshot paste anywhere on RandomPickerTab (outside modals)
   useEffect(() => {
     if (!isActive || isExerciseModalOpen || isQuestionModalOpen || isEditorOpen) return;
 
-    const handleStagePaste = (e: ClipboardEvent) => {
-      const targetTag = (e.target as HTMLElement)?.tagName;
-      if (targetTag === 'INPUT' || targetTag === 'TEXTAREA') return;
-
+    const handleStagePaste = async (e: ClipboardEvent) => {
       const clipItems = e.clipboardData?.items;
       if (!clipItems) return;
+
+      let pastedImageFile: File | null = null;
       for (let i = 0; i < clipItems.length; i++) {
         const item = clipItems[i];
         if (item.type.startsWith('image/')) {
-          const file = item.getAsFile();
-          if (file) {
-            e.preventDefault();
-            void quickAppendStageImageFile(
-              file,
-              'Đã dán ảnh bài tập từ Ctrl+V! Ảnh sẽ hiện kèm tên học sinh.'
-            );
-            break;
-          }
+          pastedImageFile = item.getAsFile();
+          if (pastedImageFile) break;
         }
+      }
+      if (!pastedImageFile) return;
+
+      e.preventDefault();
+      if (isQuickComposerOpen) {
+        const compressed = await compressExerciseImage(pastedImageFile, 1350, 0.82);
+        setQuickImageDraft(compressed);
+        setAwardedFeedback('🖼️ Đã đính kèm ảnh chụp màn hình vào khung soạn đề bài!');
+        window.setTimeout(() => setAwardedFeedback(null), 2400);
+      } else {
+        await quickAppendStageImageFile(
+          pastedImageFile,
+          'Đã dán đề bài lên sân khấu trước khi quay! Cả lớp cùng quan sát đề.'
+        );
       }
     };
 
     window.addEventListener('paste', handleStagePaste);
     return () => window.removeEventListener('paste', handleStagePaste);
-  }, [isActive, isExerciseModalOpen, isQuestionModalOpen, isEditorOpen]);
+  }, [isActive, isExerciseModalOpen, isQuestionModalOpen, isEditorOpen, isQuickComposerOpen]);
 
   // Keyboard shortcuts for Digital Roll, Fullscreen, Zoom Lightbox, and Closing Winner Modal
   useEffect(() => {
@@ -616,7 +741,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
       }
       if ((e.key === 'Escape' || e.key === 'PageUp') && winnerNotification) {
         e.preventDefault();
-        setWinnerNotification(null);
+        dismissWinnerNotification();
         return;
       }
       if (e.key === 'Escape' && isGameFullscreen) {
@@ -734,8 +859,10 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
         setIsRolling(false);
         soundManager.playWinner();
         fireConfetti();
-        drawNextQuestion();
-        prepareExerciseForNewPick();
+        if (questionBank.enabled && (!currentPickedQuestion || hasUsedCurrentPreSpinRef.current)) {
+          drawNextQuestion();
+        }
+        prepareExerciseForNewPick(true);
       }
     };
 
@@ -772,8 +899,10 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
         setIsRolling(false);
         soundManager.playWinner();
         fireConfetti();
-        drawNextQuestion();
-        prepareExerciseForNewPick();
+        if (questionBank.enabled && (!currentPickedQuestion || hasUsedCurrentPreSpinRef.current)) {
+          drawNextQuestion();
+        }
+        prepareExerciseForNewPick(true);
       }
     };
 
@@ -844,7 +973,8 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
       : null;
 
   const hasAnyActiveExerciseImage = Boolean(
-    (currentDeckExercise && currentDeckExercise.imageUrl) ||
+    (currentDeckExercise &&
+      (currentDeckExercise.imageUrl || currentDeckExercise.caption.trim())) ||
       (questionBank.enabled && resolvedQuestionImage)
   );
 
@@ -854,6 +984,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
     const nextIdx = (effectiveDeckIndex + delta + len) % len;
     setPickedDeckIndex(nextIdx);
     setIsDeckAnswerRevealed(false);
+    hasUsedCurrentPreSpinRef.current = false;
     const synced: ExerciseImageDeckState = {
       ...exerciseDeck,
       activeIndex: nextIdx,
@@ -862,31 +993,48 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
     exerciseImageStorage.saveDeck(synced);
   };
 
-  // Reusable Quick Exercise Image Card (Projector-ready white frame + Zoom + Answer Reveal)
-  const renderExerciseDeckCard = (compact = false) => {
-    if (!currentDeckExercise || !currentDeckExercise.imageUrl) return null;
+  // Reusable Exercise Card (Supports Text, Image, or Text + Image — both Pre-Spin on Stage & inside Winner Modal)
+  const renderExerciseDeckCard = (compact = false, isPreSpinStage = false) => {
+    if (
+      !currentDeckExercise ||
+      (!currentDeckExercise.imageUrl && !currentDeckExercise.caption.trim())
+    ) {
+      return null;
+    }
     const useDark = compact || isGameFullscreen || !isLightMode;
 
     return (
       <div
-        className={`w-full ${compact ? 'mt-3 p-3.5' : 'p-4'} rounded-2xl border-2 text-left flex flex-col gap-2.5 shadow-lg ${
+        className={`w-full ${compact ? 'mt-3 p-3.5' : 'p-3.5 sm:p-4'} rounded-2xl border-2 text-left flex flex-col gap-2 shadow-lg ${
           useDark
-            ? 'bg-indigo-950/55 border-indigo-400/70 text-indigo-100'
-            : 'bg-indigo-50/90 border-indigo-400 text-slate-900'
+            ? 'bg-indigo-950/60 border-indigo-400/75 text-indigo-50'
+            : 'bg-indigo-50/95 border-indigo-400 text-slate-900'
         }`}
       >
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 min-w-0">
             <span
-              className={`px-2 py-0.5 rounded-md font-display font-black text-xs uppercase tracking-wider shrink-0 ${
-                useDark ? 'bg-indigo-500 text-white' : 'bg-indigo-600 text-white'
+              className={`px-2.5 py-0.5 rounded-md font-display font-black text-xs uppercase tracking-wider shrink-0 ${
+                isPreSpinStage
+                  ? 'bg-amber-400 text-slate-950'
+                  : useDark
+                    ? 'bg-indigo-500 text-white'
+                    : 'bg-indigo-600 text-white'
               }`}
             >
-              🖼️ Đề bài {exerciseDeck.items.length > 1 ? `${effectiveDeckIndex + 1}/${exerciseDeck.items.length}` : ''}
+              {isPreSpinStage ? '📌 ĐỀ BÀI TRƯỚC KHI QUAY' : '📝 ĐỀ BÀI'}{' '}
+              {exerciseDeck.items.length > 1
+                ? `(${effectiveDeckIndex + 1}/${exerciseDeck.items.length})`
+                : ''}
             </span>
-            {currentDeckExercise.caption && (
+            {currentDeckExercise.imageUrl && currentDeckExercise.caption && !isPreSpinCollapsed && (
               <span className="font-display font-black text-xs sm:text-sm truncate">
                 {currentDeckExercise.caption}
+              </span>
+            )}
+            {isPreSpinStage && isPreSpinCollapsed && (
+              <span className="font-bold text-xs truncate opacity-90">
+                {currentDeckExercise.caption || 'Đang ẩn nội dung tạm thời'}
               </span>
             )}
           </div>
@@ -897,12 +1045,13 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
               onClick={() =>
                 setZoomLightbox({
                   imageUrl: currentDeckExercise.imageUrl,
-                  caption: currentDeckExercise.caption || 'Hình ảnh bài tập',
+                  caption: currentDeckExercise.caption || 'Đề bài cho lượt quay này',
+                  answer: currentDeckExercise.answer,
                   scale: 1,
                 })
               }
               className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-display font-black flex items-center gap-1 shadow-xs cursor-pointer"
-              title="Phóng to hình ảnh bài tập toàn màn hình cho học sinh cuối lớp nhìn rõ"
+              title="Phóng to đề bài toàn màn hình cho cả lớp nhìn rõ trước khi quay"
             >
               <ZoomIn className="w-3.5 h-3.5" />
               <span>Phóng to</span>
@@ -933,9 +1082,10 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                   type="button"
                   onClick={() => {
                     onStartQuickTimer(30);
-                    if (compact) setWinnerNotification(null);
+                    if (compact) dismissWinnerNotification();
                   }}
                   className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  title="Đếm ngược 30 giây cho cả lớp suy nghĩ"
                 >
                   <Timer className="w-3 h-3" />
                   <span>30s</span>
@@ -944,9 +1094,10 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                   type="button"
                   onClick={() => {
                     onStartQuickTimer(60);
-                    if (compact) setWinnerNotification(null);
+                    if (compact) dismissWinnerNotification();
                   }}
                   className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  title="Đếm ngược 1 phút cho cả lớp làm nháp trước khi quay"
                 >
                   <Timer className="w-3 h-3" />
                   <span>60s</span>
@@ -959,7 +1110,9 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                 <button
                   type="button"
                   onClick={() => stepDeckExercise(-1)}
-                  className="p-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+                  className={`p-1 rounded-lg cursor-pointer ${
+                    useDark ? 'bg-white/15 hover:bg-white/25' : 'bg-indigo-200/70 hover:bg-indigo-200'
+                  }`}
                   title="Bài tập trước"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -967,7 +1120,9 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                 <button
                   type="button"
                   onClick={() => stepDeckExercise(1)}
-                  className="p-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+                  className={`p-1 rounded-lg cursor-pointer ${
+                    useDark ? 'bg-white/15 hover:bg-white/25' : 'bg-indigo-200/70 hover:bg-indigo-200'
+                  }`}
                   title="Bài tập tiếp theo"
                 >
                   <ChevronRight className="w-4 h-4" />
@@ -975,47 +1130,316 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
               </div>
             )}
 
+            {isPreSpinStage && (
+              <button
+                type="button"
+                onClick={() => setIsQuickComposerOpen((v) => !v)}
+                className={`px-2 py-1 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                  useDark ? 'bg-white/15 hover:bg-white/25' : 'bg-indigo-200/70 hover:bg-indigo-200'
+                }`}
+                title="Nhập hoặc dán thêm đề bài mới"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Bài mới</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => quickStageImgInputRef.current?.click()}
-              className="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold flex items-center gap-1 cursor-pointer"
-              title="Chọn hoặc đổi nhanh ảnh bài tập khác (hoặc nhấn Ctrl+V)"
+              onClick={() => setIsExerciseModalOpen(true)}
+              className={`px-2 py-1 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                useDark ? 'bg-white/15 hover:bg-white/25' : 'bg-indigo-200/70 hover:bg-indigo-200'
+              }`}
+              title="Mở danh sách toàn bộ bài tập đã chuẩn bị"
             >
-              <ImagePlus className="w-3.5 h-3.5" />
-              <span>Đổi ảnh</span>
+              <Edit3 className="w-3 h-3" />
+              <span>DS ({exerciseDeck.items.length})</span>
             </button>
+
+            {isPreSpinStage && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsPreSpinCollapsed((v) => !v)}
+                  className={`p-1 rounded-lg cursor-pointer ${
+                    useDark ? 'bg-white/10 hover:bg-white/20' : 'bg-slate-200 hover:bg-slate-300'
+                  }`}
+                  title={isPreSpinCollapsed ? 'Mở rộng đề bài' : 'Thu gọn tạm khung đề bài'}
+                >
+                  {isPreSpinCollapsed ? (
+                    <ChevronDown className="w-4 h-4" />
+                  ) : (
+                    <ChevronUp className="w-4 h-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSaveExerciseDeck({
+                      ...exerciseDeck,
+                      enabled: false,
+                    })
+                  }
+                  className="p-1 rounded-lg text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                  title="Tắt chiếu đề bài trước khi quay"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </>
+            )}
           </div>
         </div>
 
-        {/* High-contrast white paper frame for crisp math/science diagrams */}
-        <div
-          onClick={() =>
-            setZoomLightbox({
-              imageUrl: currentDeckExercise.imageUrl,
-              caption: currentDeckExercise.caption || 'Hình ảnh bài tập',
-              scale: 1,
-            })
-          }
-          className="w-full rounded-xl bg-white p-2 sm:p-3 border border-slate-200 shadow-inner flex items-center justify-center cursor-zoom-in overflow-hidden"
-          title="Nhấn vào hình để phóng to toàn màn hình"
-        >
-          <img
-            src={currentDeckExercise.imageUrl}
-            alt={currentDeckExercise.caption || 'Hình ảnh bài tập'}
-            className="max-w-full max-h-[38vh] object-contain select-none"
-          />
-        </div>
+        {!(isPreSpinStage && isPreSpinCollapsed) && (
+          <>
+            {/* Text-only exercise prompt */}
+            {!currentDeckExercise.imageUrl && currentDeckExercise.caption && (
+              <p
+                className={`${
+                  compact ? 'text-lg sm:text-2xl text-white' : 'text-lg sm:text-2xl'
+                } font-display font-black leading-snug py-1`}
+              >
+                {currentDeckExercise.caption}
+              </p>
+            )}
 
-        {currentDeckExercise.answer && isDeckAnswerRevealed && (
-          <div className="px-3.5 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/60 font-bold text-sm sm:text-base">
-            <span className="font-black uppercase text-xs text-emerald-400 mr-1.5">
-              ✓ Đáp án:
+            {/* High-contrast white paper frame for crisp math/science diagrams */}
+            {currentDeckExercise.imageUrl && (
+              <div
+                onClick={() =>
+                  setZoomLightbox({
+                    imageUrl: currentDeckExercise.imageUrl,
+                    caption: currentDeckExercise.caption || 'Hình ảnh bài tập',
+                    answer: currentDeckExercise.answer,
+                    scale: 1,
+                  })
+                }
+                className="w-full rounded-xl bg-white p-2 sm:p-3 border border-slate-200 shadow-inner flex items-center justify-center cursor-zoom-in overflow-hidden"
+                title="Nhấn vào hình để phóng to toàn màn hình"
+              >
+                <img
+                  src={currentDeckExercise.imageUrl}
+                  alt={currentDeckExercise.caption || 'Hình ảnh bài tập'}
+                  className={`max-w-full ${
+                    isPreSpinStage ? 'max-h-[28vh]' : 'max-h-[38vh]'
+                  } object-contain select-none`}
+                />
+              </div>
+            )}
+
+            {currentDeckExercise.answer && isDeckAnswerRevealed && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/60 font-bold text-sm sm:text-base">
+                <span className="font-black uppercase text-xs text-emerald-400 mr-1.5">
+                  ✓ Đáp án:
+                </span>
+                <span className={useDark ? 'text-emerald-100' : 'text-emerald-950'}>
+                  {currentDeckExercise.answer}
+                </span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  };
+
+  // Pre-Spin Stage Section: Shown RIGHT ABOVE the Wheel / Mini-Game so the whole class sees the exercise BEFORE spinning!
+  const renderPreSpinStageSection = () => {
+    const useDark = isGameFullscreen || !isLightMode;
+    const hasActiveDeck = Boolean(
+      currentDeckExercise &&
+        (currentDeckExercise.imageUrl || currentDeckExercise.caption.trim())
+    );
+    const hasActiveQuestion = Boolean(questionBank.enabled && parsedQA);
+
+    return (
+      <div className="w-full max-w-5xl mx-auto mb-3 flex flex-col gap-2.5 text-left">
+        {/* Quick Compact Action Bar when NO exercise/question is currently projected */}
+        {!hasActiveDeck && !hasActiveQuestion && !isQuickComposerOpen && (
+          <div
+            className={`px-3.5 py-2 rounded-2xl border border-dashed flex flex-wrap items-center justify-between gap-2 text-xs ${
+              useDark
+                ? 'bg-slate-900/70 border-indigo-500/40 text-slate-300'
+                : 'bg-indigo-50/60 border-indigo-300 text-slate-700'
+            }`}
+          >
+            <span className="font-bold flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                <strong>Chèn bài tập trước khi quay:</strong> Chiếu đề bài lên bảng cho cả lớp suy nghĩ trước rồi mới quay gọi tên!
+              </span>
             </span>
-            <span className={useDark ? 'text-emerald-100' : 'text-emerald-950'}>
-              {currentDeckExercise.answer}
-            </span>
+
+            <div className="flex items-center flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIsQuickComposerOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-primary hover:bg-indigo-500 text-on-primary font-display font-black flex items-center gap-1 shadow-xs cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Nhập / Dán đề bài</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => quickStageImgInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-xl bg-secondary hover:bg-emerald-600 text-on-secondary font-display font-black flex items-center gap-1 shadow-xs cursor-pointer"
+                title="Hoặc nhấn Ctrl+V để dán ngay ảnh vừa chụp màn hình"
+              >
+                <ImagePlus className="w-3.5 h-3.5" />
+                <span>Chọn ảnh đề (Ctrl+V)</span>
+              </button>
+
+              {exerciseDeck.items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleSaveExerciseDeck({
+                      ...exerciseDeck,
+                      enabled: true,
+                    })
+                  }
+                  className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-display font-black cursor-pointer"
+                >
+                  Hiện kho bài ({exerciseDeck.items.length})
+                </button>
+              )}
+
+              {activeQuestionsList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateQuestionBank({
+                      ...questionBank,
+                      enabled: true,
+                    })
+                  }
+                  className={`px-2.5 py-1.5 rounded-xl border font-bold cursor-pointer ${
+                    useDark
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+                      : 'bg-amber-100 border-amber-300 text-amber-900 hover:bg-amber-200/70'
+                  }`}
+                >
+                  📚 Rút câu Ngân hàng ({activeQuestionsList.length})
+                </button>
+              )}
+            </div>
           </div>
         )}
+
+        {/* Inline Quick Pre-Spin Composer (Text + Image + Optional Hidden Answer) */}
+        {isQuickComposerOpen && (
+          <form
+            onSubmit={handleSubmitQuickPreSpinExercise}
+            className={`p-3.5 sm:p-4 rounded-2xl border-2 flex flex-col gap-2.5 shadow-lg ${
+              useDark
+                ? 'bg-slate-900/95 border-amber-400/80 text-white'
+                : 'bg-white border-amber-500 text-slate-900'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-display font-black uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
+                <Edit3 className="w-4 h-4" />
+                <span>CHÈN NHANH BÀI TẬP TRƯỚC KHI QUAY NGẪU NHIÊN</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsQuickComposerOpen(false)}
+                className="p-1 rounded-lg hover:bg-slate-500/20 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                autoFocus
+                value={quickPromptDraft}
+                onChange={(e) => setQuickPromptDraft(e.target.value)}
+                placeholder="Nhập nội dung bài tập hoặc câu hỏi (hoặc nhấn Ctrl+V để dán ảnh chụp đề bài)..."
+                className={`flex-1 px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold outline-none ${
+                  useDark
+                    ? 'bg-slate-950 border-slate-700 text-white focus:border-amber-400'
+                    : 'bg-slate-50 border-slate-300 text-slate-900 focus:border-amber-500'
+                }`}
+              />
+              <input
+                type="text"
+                value={quickAnswerDraft}
+                onChange={(e) => setQuickAnswerDraft(e.target.value)}
+                placeholder="Đáp án ẩn (tùy chọn)"
+                className={`sm:w-52 px-3 py-2 rounded-xl border text-xs outline-none ${
+                  useDark
+                    ? 'bg-emerald-950/30 border-emerald-700/60 text-emerald-200'
+                    : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                }`}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => quickComposerImgInputRef.current?.click()}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                    useDark
+                      ? 'bg-indigo-500/20 border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30'
+                      : 'bg-indigo-50 border-indigo-300 text-indigo-800 hover:bg-indigo-100'
+                  }`}
+                >
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  <span>{quickImageDraft ? 'Đổi ảnh đính kèm' : '+ Chọn ảnh đề bài (hoặc Ctrl+V)'}</span>
+                </button>
+
+                {quickImageDraft && (
+                  <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-xs font-bold text-emerald-400">
+                    <img
+                      src={quickImageDraft}
+                      alt="Xem trước"
+                      className="w-8 h-6 object-contain bg-white rounded"
+                    />
+                    <span>Đã đính kèm ảnh</span>
+                    <button
+                      type="button"
+                      onClick={() => setQuickImageDraft('')}
+                      className="text-rose-400 hover:text-rose-300 font-black ml-1 cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickComposerOpen(false);
+                    setIsExerciseModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold underline opacity-85 hover:opacity-100 cursor-pointer"
+                >
+                  Soạn nhiều bài ({exerciseDeck.items.length})
+                </button>
+                <button
+                  type="submit"
+                  disabled={!quickPromptDraft.trim() && !quickImageDraft}
+                  className="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-display font-black text-xs sm:text-sm flex items-center gap-1.5 shadow cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Chiếu đề lên bảng</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {/* Active Pre-Spin Exercise Card */}
+        {hasActiveDeck && renderExerciseDeckCard(false, true)}
+
+        {/* Active Pre-Spin Question Bank Card */}
+        {hasActiveQuestion && renderPairedQuestionCard(false)}
       </div>
     );
   };
@@ -1376,7 +1800,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
             </div>
           )}
 
-          {/* Exercise Image Deck Toggle + Modal ("Ảnh bài tập") */}
+          {/* Exercise Deck Toggle + Modal ("Bài tập trước khi quay") */}
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -1397,13 +1821,13 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                     ? 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                     : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
               }`}
-              title="Bật/tắt chiếu hình ảnh bài tập khi gọi trúng học sinh (hoặc nhấn Ctrl+V để dán nhanh ảnh chụp màn hình)"
+              title="Bật/tắt chiếu bài tập trước khi quay ngẫu nhiên (hoặc nhấn Ctrl+V để dán nhanh ảnh đề bài)"
             >
               <ImagePlus className="w-3.5 h-3.5" />
               <span>
                 {exerciseDeck.enabled && exerciseDeck.items.length > 0
-                  ? 'Ảnh BT: Bật'
-                  : 'Ảnh bài tập'}
+                  ? 'Bài tập: Bật'
+                  : 'Chèn bài tập'}
               </span>
             </button>
             <button
@@ -1414,9 +1838,9 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                   ? 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-800'
                   : 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-500/30 text-indigo-300'
               }`}
-              title="Chèn, dán (Ctrl+V) hoặc quản lý danh sách hình ảnh bài tập"
+              title="Soạn trước danh sách bài tập chữ & hình ảnh cho tiết học"
             >
-              Chèn ({exerciseDeck.items.length})
+              Kho ({exerciseDeck.items.length})
             </button>
           </div>
 
@@ -1542,6 +1966,9 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
             </button>
           </div>
         )}
+
+        {/* PRE-SPIN EXERCISE BANNER / COMPOSER (Visible BEFORE spinning across all 6 games!) */}
+        {totalPoolCount > 0 && renderPreSpinStageSection()}
 
         {/* EMPTY FILTER / EMPTY SELECTION STATES */}
         {totalPoolCount === 0 ? (
@@ -1779,13 +2206,11 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
               )}
             </div>
 
-            {/* Exercise Image + Paired Question + Smart Grading Strip on Digital Stage */}
+            {/* Smart Grading Strip on Digital Stage (Exercise/Question is already projected right above!) */}
             {!isRolling &&
               ((pickerMode === 'numbers' && latestPicksNumbers.length > 0) ||
                 (pickerMode === 'customList' && latestPickedItems.length > 0)) && (
                 <div className="w-full max-w-4xl px-2 mt-2 flex flex-col gap-2.5">
-                  {renderExerciseDeckCard(false)}
-                  {renderPairedQuestionCard(false)}
                   {renderSmartGradingStrip(
                     pickerMode === 'numbers'
                       ? latestPicksNumbers
@@ -2176,7 +2601,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
                   </button>
                 )}
                 <button
-                  onClick={() => setWinnerNotification(null)}
+                  onClick={dismissWinnerNotification}
                   className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer border border-slate-700"
                 >
                   <X className="w-4 h-4" />
@@ -2262,7 +2687,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
             )}
 
             <button
-              onClick={() => setWinnerNotification(null)}
+              onClick={dismissWinnerNotification}
               className="mt-4 px-10 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black font-display text-base shadow-xl cursor-pointer active:scale-95"
             >
               TIẾP TỤC (ESC)
@@ -2271,7 +2696,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
         </div>
       )}
 
-      {/* Fullscreen Projector Zoom Lightbox for Exercise Images */}
+      {/* Fullscreen Projector Zoom Lightbox for Pre-Spin / Picked Exercises */}
       {zoomLightbox && (
         <div
           onClick={() => setZoomLightbox(null)}
@@ -2282,60 +2707,71 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
             className="w-full max-w-6xl mx-auto mb-3 px-4 py-2.5 rounded-2xl bg-slate-900/95 border border-slate-700 flex flex-wrap items-center justify-between gap-2 text-white shrink-0"
           >
             <span className="font-display font-black text-sm sm:text-base text-amber-300 truncate">
-              🖼️ {zoomLightbox.caption}
+              📌 {zoomLightbox.caption}
             </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  setZoomLightbox((prev) =>
-                    prev ? { ...prev, scale: Math.max(0.75, prev.scale - 0.25) } : null
-                  )
-                }
-                className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <ZoomOut className="w-4 h-4" />
-                <span>Thu nhỏ</span>
-              </button>
-              <span className="px-2 py-1 rounded-lg bg-slate-950 text-xs font-mono font-bold tabular-nums">
-                {Math.round(zoomLightbox.scale * 100)}%
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setZoomLightbox((prev) =>
-                    prev ? { ...prev, scale: Math.min(2.5, prev.scale + 0.25) } : null
-                  )
-                }
-                className="px-2.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer"
-              >
-                <ZoomIn className="w-4 h-4" />
-                <span>Phóng to +</span>
-              </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              {zoomLightbox.imageUrl && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setZoomLightbox((prev) =>
+                        prev ? { ...prev, scale: Math.max(0.75, prev.scale - 0.25) } : null
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                    <span>Thu nhỏ</span>
+                  </button>
+                  <span className="px-2 py-1 rounded-lg bg-slate-950 text-xs font-mono font-bold tabular-nums">
+                    {Math.round(zoomLightbox.scale * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setZoomLightbox((prev) =>
+                        prev ? { ...prev, scale: Math.min(2.5, prev.scale + 0.25) } : null
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                    <span>Phóng to +</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => setZoomLightbox(null)}
-                className="px-3 py-1 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1 cursor-pointer"
+                className="px-3.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-display font-black flex items-center gap-1 cursor-pointer"
               >
-                <X className="w-4 h-4" />
-                <span>Đóng (Esc)</span>
+                <Check className="w-4 h-4" />
+                <span>{winnerNotification ? 'Đóng kính lúp (Esc)' : 'Quay lại để Quay gọi tên (Esc)'}</span>
               </button>
             </div>
           </div>
 
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex-1 w-full max-w-6xl mx-auto rounded-2xl bg-white p-3 sm:p-5 overflow-auto flex items-center justify-center shadow-2xl"
+            className="flex-1 w-full max-w-6xl mx-auto rounded-2xl bg-white p-4 sm:p-6 overflow-auto flex flex-col items-center justify-center gap-4 shadow-2xl"
           >
-            <img
-              src={zoomLightbox.imageUrl}
-              alt={zoomLightbox.caption}
-              style={{
-                transform: `scale(${zoomLightbox.scale})`,
-                transformOrigin: 'center center',
-              }}
-              className="max-w-full max-h-full object-contain transition-transform duration-150"
-            />
+            {!zoomLightbox.imageUrl && (
+              <p className="text-2xl sm:text-5xl font-display font-black text-slate-900 text-center leading-snug max-w-4xl">
+                {zoomLightbox.caption}
+              </p>
+            )}
+            {zoomLightbox.imageUrl && (
+              <img
+                src={zoomLightbox.imageUrl}
+                alt={zoomLightbox.caption}
+                style={{
+                  transform: `scale(${zoomLightbox.scale})`,
+                  transformOrigin: 'center center',
+                }}
+                className="max-w-full max-h-full object-contain transition-transform duration-150"
+              />
+            )}
           </div>
         </div>
       )}
@@ -2349,9 +2785,28 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) {
-            void quickAppendStageImageFile(f, 'Đã cập nhật hình ảnh bài tập!');
+            void quickAppendStageImageFile(
+              f,
+              'Đã chiếu ảnh bài tập lên bảng trước khi quay!'
+            );
           }
           if (quickStageImgInputRef.current) quickStageImgInputRef.current.value = '';
+        }}
+      />
+
+      {/* Hidden Inline Composer Image Input */}
+      <input
+        ref={quickComposerImgInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (f && f.type.startsWith('image/')) {
+            const compressed = await compressExerciseImage(f, 1350, 0.82);
+            setQuickImageDraft(compressed);
+          }
+          if (quickComposerImgInputRef.current) quickComposerImgInputRef.current.value = '';
         }}
       />
 

@@ -276,6 +276,9 @@ export const exerciseImageStorage = {
       if (item.imageUrl) {
         memoryImageMap.set(item.id, item.imageUrl);
         void idbPut(item.id, item.imageUrl);
+      } else if (memoryImageMap.has(item.id)) {
+        memoryImageMap.delete(item.id);
+        void idbDelete(item.id);
       }
     });
 

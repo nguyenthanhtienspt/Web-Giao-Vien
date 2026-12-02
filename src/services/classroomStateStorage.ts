@@ -308,14 +308,17 @@ export function flattenQuestionSetsForCloud(
       })}`
     );
     deck.items.forEach((item) => {
-      if (item.imageUrl && item.imageUrl.length <= MAX_CLOUD_CELL_IMAGE_CHARS) {
+      const hasValidText = item.caption.trim().length > 0;
+      const hasCloudSafeImg =
+        Boolean(item.imageUrl) && item.imageUrl.length <= MAX_CLOUD_CELL_IMAGE_CHARS;
+      if (hasCloudSafeImg || (!item.imageUrl && hasValidText)) {
         const meta = JSON.stringify({
           id: item.id,
           caption: item.caption,
           answer: item.answer || '',
           createdAt: item.createdAt,
         });
-        lines.push(`[bo_anh_bt] ${meta} | ${item.imageUrl}`);
+        lines.push(`[bo_anh_bt] ${meta} | ${item.imageUrl || 'NONE'}`);
       }
     });
   }
@@ -372,8 +375,9 @@ export function parseCloudQuestionsAndPrizes(lines: string[]): {
           answer?: string;
           createdAt?: number;
         };
-        const imgUrl = deckItemMatch[2].trim();
-        if (imgUrl) {
+        const rawImg = deckItemMatch[2].trim();
+        const imgUrl = rawImg === 'NONE' ? '' : rawImg;
+        if (imgUrl || (meta.caption && meta.caption.trim())) {
           cloudDeckItems.push({
             id: meta.id || `deck_cloud_${idx}`,
             caption: String(meta.caption || ''),
