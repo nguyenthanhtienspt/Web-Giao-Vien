@@ -25,6 +25,7 @@ import {
   ArrowRight,
   ZoomIn,
   Volume2,
+  RefreshCw,
 } from 'lucide-react';
 import { QuizQuestion, QuizSet } from '../types';
 import {
@@ -44,6 +45,7 @@ import {
 import {
   connectHostWithFailover,
   calculateKahootScore,
+  QUIZ_WSS_BROKERS,
   LiveQuizRoomState,
   LiveQuizPlayerSummary,
   StudentActionMessage,
@@ -106,6 +108,7 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
   const [activeQuiz, setActiveQuiz] = useState<QuizSet | null>(null);
   const [roomPin, setRoomPin] = useState<string>('');
   const [brokerLabel, setBrokerLabel] = useState<string>('');
+  const [brokerIndex, setBrokerIndex] = useState<number>(0);
   const [hostNetStatus, setHostNetStatus] = useState<
     'connecting' | 'connected' | 'reconnecting' | 'error'
   >('connecting');
@@ -132,6 +135,7 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
   const playersRef = useRef(players);
   const allowCustomNameRef = useRef(allowCustomName);
   const questionStartWallMsRef = useRef<number>(0);
+  const studentActionHandlerRef = useRef<(msg: StudentActionMessage) => void>(() => {});
 
   phaseRef.current = phase;
   questionIdxRef.current = questionIdx;
@@ -336,15 +340,19 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
       });
     }
   };
+  studentActionHandlerRef.current = handleStudentAction;
 
   // Launch a Live Kahoot Session for a chosen QuizSet
-  const startLiveHostSession = async (quiz: QuizSet) => {
+  const startLiveHostSession = async (quiz: QuizSet, preferredBrokerIdx: number = 0) => {
     if (quiz.questions.length === 0) {
       onNotify?.('Bộ đề này chưa có câu hỏi nào! Hãy thêm ít nhất 1 câu hỏi trước.');
       return;
     }
 
     hostConnRef.current?.destroy();
+    hostConnRef.current = null;
+    setRoomPin('');
+    setQrDataUrl('');
     setActiveQuiz(quiz);
     activeQuizRef.current = quiz;
     setPlayers([]);
@@ -361,11 +369,14 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
     setViewMode('live');
 
     try {
-      const conn = await connectHostWithFailover(handleStudentAction, (st) =>
-        setHostNetStatus(st)
+      const conn = await connectHostWithFailover(
+        (msg) => studentActionHandlerRef.current(msg),
+        (st) => setHostNetStatus(st),
+        preferredBrokerIdx
       );
       hostConnRef.current = conn;
       setRoomPin(conn.pin);
+      setBrokerIndex(conn.brokerIndex);
       setBrokerLabel(conn.brokerName);
 
       const joinUrl = `${window.location.origin}${window.location.pathname}?quiz=${conn.pin}`;
@@ -977,6 +988,21 @@ D. $90^\\circ$`;
                 ? `● Trực tuyến (${brokerLabel})`
                 : '● Đang kết nối phòng...'}
             </span>
+            {phase === 'lobby' && hostNetStatus === 'connected' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const nextIdx = (brokerIndex + 1) % QUIZ_WSS_BROKERS.length;
+                  onNotify?.(`Đang chuyển sang máy chủ ${QUIZ_WSS_BROKERS[nextIdx].name}...`);
+                  void startLiveHostSession(activeQuiz, nextIdx);
+                }}
+                className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold flex items-center gap-1 cursor-pointer"
+                aria-label="Đổi máy chủ kết nối dự phòng (bao gồm Port 443 vượt tường lửa)"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Đổi máy chủ</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

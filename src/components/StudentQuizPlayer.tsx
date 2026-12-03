@@ -11,6 +11,7 @@ import {
   AlertCircle,
   LogOut,
   Clock,
+  RefreshCw,
 } from 'lucide-react';
 import {
   connectStudentToPin,
@@ -45,6 +46,9 @@ export const StudentQuizPlayer: React.FC<StudentQuizPlayerProps> = ({
   const [pinInput, setPinInput] = useState<string>(initialPin.replace(/\s+/g, ''));
   const [activePin, setActivePin] = useState<string>(initialPin.replace(/\s+/g, ''));
   const [connStatus, setConnStatus] = useState<'connecting' | 'connected' | 'error'>('connecting');
+  const [brokerName, setBrokerName] = useState<string>('');
+  const [retryKey, setRetryKey] = useState<number>(0);
+  const [isSlowWait, setIsSlowWait] = useState<boolean>(false);
   const [roomState, setRoomState] = useState<LiveQuizRoomState | null>(null);
 
   // Student identity state
@@ -60,6 +64,7 @@ export const StudentQuizPlayer: React.FC<StudentQuizPlayerProps> = ({
   const [localCountdown, setLocalCountdown] = useState<number>(0);
 
   const sendActionRef = useRef<((msg: StudentActionMessage) => void) | null>(null);
+  const requestSyncRef = useRef<(() => void) | null>(null);
   const questionStartPerfRef = useRef<number>(0);
   const lastSeenQuestionKeyRef = useRef<string>('');
 
@@ -83,24 +88,36 @@ export const StudentQuizPlayer: React.FC<StudentQuizPlayerProps> = ({
     }
   }, [activePin]);
 
-  // Connect to WSS MQTT room when activePin is 6 digits
+  // Connect to realtime room when activePin is 6 digits
   useEffect(() => {
     if (activePin.length < 5) return;
+    setRoomState(null);
+    setIsSlowWait(false);
+
+    const slowTimer = window.setTimeout(() => {
+      setIsSlowWait(true);
+    }, 4500);
 
     const conn = connectStudentToPin(
       activePin,
       (nextState) => {
+        window.clearTimeout(slowTimer);
+        setIsSlowWait(false);
         setRoomState(nextState);
       },
       (st) => setConnStatus(st)
     );
+    setBrokerName(conn.brokerName);
     sendActionRef.current = conn.sendAction;
+    requestSyncRef.current = conn.requestSync;
 
     return () => {
+      window.clearTimeout(slowTimer);
       conn.disconnect();
       sendActionRef.current = null;
+      requestSyncRef.current = null;
     };
-  }, [activePin]);
+  }, [activePin, retryKey]);
 
   // Re-broadcast JOIN automatically if student refreshed and isn't in roomState.players yet
   useEffect(() => {
@@ -315,29 +332,58 @@ export const StudentQuizPlayer: React.FC<StudentQuizPlayerProps> = ({
             {connStatus === 'error' ? (
               <>
                 <AlertCircle className="w-12 h-12 text-rose-400" />
-                <h2 className="text-lg font-display font-black">Không kết nối được mạng</h2>
+                <h2 className="text-lg font-display font-black">Không kết nối được máy chủ</h2>
                 <p className="text-xs text-slate-300">
-                  Vui lòng kiểm tra Wi-Fi / 4G hoặc nhập lại mã PIN trên màn chiếu.
+                  Mạng Wi-Fi hiện tại có thể đang chặn cổng kết nối. Em hãy chuyển sang 4G/5G hoặc nhờ Thầy bấm &ldquo;Đổi máy chủ&rdquo; (Port 443) trên màn chiếu nhé!
                 </p>
               </>
             ) : (
               <>
-                <Wifi className="w-12 h-12 text-indigo-400 animate-pulse" />
+                <Wifi
+                  className={`w-12 h-12 animate-pulse ${
+                    connStatus === 'connected' ? 'text-emerald-400' : 'text-indigo-400'
+                  }`}
+                />
                 <h2 className="text-lg font-display font-black">
-                  Đang tìm phòng PIN {activePin}...
+                  {connStatus === 'connected'
+                    ? `Đã kết nối · Đang vào phòng ${activePin}...`
+                    : `Đang tìm phòng PIN ${activePin}...`}
                 </h2>
+                {brokerName && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-800 text-[11px] font-bold text-slate-300">
+                    Kênh: {brokerName}
+                  </span>
+                )}
                 <p className="text-xs text-slate-400">
-                  Nếu chờ quá lâu, hãy kiểm tra lại 6 chữ số PIN trên bảng của Thầy nhé!
+                  {isSlowWait
+                    ? 'Đang chờ máy chiếu của Thầy phản hồi... Hãy đảm bảo Thầy vẫn đang mở đúng mã PIN này trên bảng!'
+                    : 'Đang đồng bộ danh sách lớp và câu hỏi từ máy chiếu của Thầy...'}
                 </p>
               </>
             )}
-            <button
-              type="button"
-              onClick={() => setActivePin('')}
-              className="mt-2 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer"
-            >
-              Đổi mã PIN khác
-            </button>
+
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+              {(isSlowWait || connStatus === 'error') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    requestSyncRef.current?.();
+                    setRetryKey((k) => k + 1);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Thử kết nối lại</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setActivePin('')}
+                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Đổi mã PIN khác
+              </button>
+            </div>
           </div>
         ) : roomState.phase === 'ended' ? (
           <div className="w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-800 p-6 text-center flex flex-col items-center gap-3">
