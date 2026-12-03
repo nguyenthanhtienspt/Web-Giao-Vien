@@ -25,6 +25,7 @@ import {
   compressExerciseImage,
   exerciseImageStorage,
 } from '../services/exerciseImageStorage';
+import { parseDocxFile } from '../services/docxQuizParser';
 import { MathText, containsMathFormula } from './MathText';
 import { MathToolbar } from './MathToolbar';
 
@@ -191,7 +192,15 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      if (file.name.endsWith('.txt')) {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.docx')) {
+        const parsed = await parseDocxFile(file);
+        if (parsed.plainLinesForQuestionBank.length > 0) {
+          const existing = currentLines;
+          updateLinesArray([...existing, ...parsed.plainLinesForQuestionBank]);
+          setEnabled(true);
+        }
+      } else if (lower.endsWith('.txt')) {
         const raw = await file.text();
         updateCurrentText(raw);
       } else {
@@ -439,11 +448,11 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-500 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                title="Nếu file Excel có 2 cột: Cột 1 là Câu hỏi, Cột 2 tự nhận là Đáp án!"
+                className="px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-500 border border-blue-500/35 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                title="Hỗ trợ nhập trực tiếp từ file Word (.docx có công thức toán & ảnh), file Excel (2 cột) hoặc .txt!"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>Nhập Excel / .txt</span>
+                <span>Nhập Word (.docx) / Excel</span>
               </button>
 
               {askedInEditingSet > 0 && (
@@ -662,7 +671,7 @@ export const QuestionBankModal: React.FC<QuestionBankModalProps> = ({
           <input
             type="file"
             ref={fileInputRef}
-            accept=".xlsx,.xls,.csv,.txt"
+            accept=".docx,.xlsx,.xls,.csv,.txt"
             className="hidden"
             onChange={handleImportFile}
           />

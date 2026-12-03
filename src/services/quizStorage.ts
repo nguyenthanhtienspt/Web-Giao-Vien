@@ -1,4 +1,5 @@
 import { QuizQuestion, QuizSet } from '../types';
+import { splitInlineMultipleOptions } from './docxQuizParser';
 
 const QUIZ_SETS_KEY = 'tro_ly_kahoot_quiz_sets_v1';
 
@@ -119,6 +120,7 @@ export function parseBulkMultipleChoiceText(
 ): QuizQuestion[] {
   const lines = rawText
     .split(/\r?\n/)
+    .flatMap((l) => splitInlineMultipleOptions(l))
     .map((l) => l.trim())
     .filter(Boolean);
 

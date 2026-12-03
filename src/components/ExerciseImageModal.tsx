@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ExerciseImageDeckState, ExerciseImageItem } from '../types';
 import { compressExerciseImage } from '../services/exerciseImageStorage';
+import { parseDocxFile } from '../services/docxQuizParser';
 import { MathText, containsMathFormula } from './MathText';
 import { MathToolbar } from './MathToolbar';
 
@@ -47,6 +48,7 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
   const [attachingItemIdx, setAttachingItemIdx] = useState<number | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const docxFileInputRef = useRef<HTMLInputElement | null>(null);
   const singleItemFileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -136,6 +138,34 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
     } finally {
       setIsProcessing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const importFromDocxFile = async (file: File) => {
+    setIsProcessing(true);
+    try {
+      const parsed = await parseDocxFile(file);
+      if (parsed.exerciseDeckItems.length === 0) {
+        flashHint('Không tìm thấy bài tập hoặc hình ảnh trong file Word (.docx) này.');
+        return;
+      }
+      setItems((prev) => {
+        const merged = [...prev, ...parsed.exerciseDeckItems];
+        if (prev.length === 0) setActiveIndex(0);
+        return merged;
+      });
+      setEnabled(true);
+      const extras: string[] = [];
+      if (parsed.equationCount > 0) extras.push(`${parsed.equationCount} công thức toán`);
+      if (parsed.extractedImageCount > 0) extras.push(`${parsed.extractedImageCount} hình vẽ`);
+      flashHint(
+        `Đã chèn ${parsed.exerciseDeckItems.length} bài tập từ file Word${extras.length ? ` (${extras.join(', ')})` : ''}!`
+      );
+    } catch {
+      flashHint('Không thể đọc file Word. Vui lòng chọn đúng định dạng .docx!');
+    } finally {
+      setIsProcessing(false);
+      if (docxFileInputRef.current) docxFileInputRef.current.value = '';
     }
   };
 
@@ -389,7 +419,14 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
               e.preventDefault();
               setIsDragging(false);
               const dropped = Array.from(e.dataTransfer.files || []);
-              void appendImageFiles(dropped);
+              const docxFiles = dropped.filter((f) => f.name.toLowerCase().endsWith('.docx'));
+              const imageFiles = dropped.filter((f) => f.type.startsWith('image/'));
+              if (docxFiles.length > 0) {
+                void importFromDocxFile(docxFiles[0]);
+              }
+              if (imageFiles.length > 0) {
+                void appendImageFiles(imageFiles);
+              }
             }}
             className={`p-4 rounded-2xl border-2 border-dashed text-center flex flex-col items-center gap-2 transition-colors ${
               isDragging
@@ -411,6 +448,16 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
               className="hidden"
             />
             <input
+              ref={docxFileInputRef}
+              type="file"
+              accept=".docx"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void importFromDocxFile(f);
+              }}
+              className="hidden"
+            />
+            <input
               ref={singleItemFileRef}
               type="file"
               accept="image/*"
@@ -421,12 +468,23 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
+                onClick={() => docxFileInputRef.current?.click()}
+                disabled={isProcessing}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display font-black text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer"
+                title="Tải file Word (.docx) — tự lấy công thức toán, hình vẽ và tách từng bài tập!"
+              >
+                <FileText className="w-4 h-4" />
+                <span>{isProcessing ? 'Đang đọc file Word...' : 'Chèn từ file Word (.docx)'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isProcessing}
                 className="px-4 py-2 rounded-xl bg-primary hover:bg-indigo-500 text-on-primary font-display font-black text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer"
               >
                 <ImagePlus className="w-4 h-4" />
-                <span>{isProcessing ? 'Đang nén ảnh...' : 'Cách 2: Chọn ảnh đề bài từ máy (1 hoặc nhiều ảnh)'}</span>
+                <span>{isProcessing ? 'Đang xử lý...' : 'Chọn ảnh đề bài từ máy'}</span>
               </button>
 
               <div

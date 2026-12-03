@@ -49,6 +49,7 @@ import {
   StudentActionMessage,
 } from '../services/liveQuizService';
 import { soundManager } from '../services/sound';
+import { parseDocxFile, downloadSampleQuizDocx } from '../services/docxQuizParser';
 import { MathText, containsMathFormula } from './MathText';
 import { MathToolbar } from './MathToolbar';
 
@@ -95,7 +96,9 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
   const [wordRawText, setWordRawText] = useState<string>('');
   const [attachingQuestionIdx, setAttachingQuestionIdx] = useState<number | null>(null);
   const excelInputRef = useRef<HTMLInputElement | null>(null);
+  const docxInputRef = useRef<HTMLInputElement | null>(null);
   const libraryExcelInputRef = useRef<HTMLInputElement | null>(null);
+  const libraryDocxInputRef = useRef<HTMLInputElement | null>(null);
   const questionImageInputRef = useRef<HTMLInputElement | null>(null);
 
   // --- LIVE HOST GAME STATE ---
@@ -795,17 +798,85 @@ A. $60^\\circ$
 C. $80^\\circ$
 D. $90^\\circ$`;
 
-  const handleDownloadWordTextTemplate = () => {
-    const blob = new Blob(['\uFEFF' + SAMPLE_WORD_TEMPLATE], {
-      type: 'text/plain;charset=utf-8',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'Mau_De_Trac_Nghiem_Word.txt';
-    a.click();
-    URL.revokeObjectURL(url);
-    onNotify?.('Đã tải file mẫu văn bản Word/Text (Mau_De_Trac_Nghiem_Word.txt)!');
+  const handleDownloadWordTextTemplate = async () => {
+    try {
+      await downloadSampleQuizDocx();
+      onNotify?.('Đã tải file Word mẫu chuẩn (Mau_De_Trac_Nghiem_Word.docx) có sẵn công thức toán & đáp án gạch chân!');
+    } catch {
+      const blob = new Blob(['\uFEFF' + SAMPLE_WORD_TEMPLATE], {
+        type: 'text/plain;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'Mau_De_Trac_Nghiem_Word.txt';
+      a.click();
+      URL.revokeObjectURL(url);
+      onNotify?.('Đã tải file mẫu văn bản Word/Text!');
+    }
+  };
+
+  const handleImportDocxIntoEditor = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !editingQuiz) return;
+    try {
+      const parsed = await parseDocxFile(file, 20);
+      if (parsed.quizQuestions.length === 0) {
+        onNotify?.(
+          'Không tìm thấy câu trắc nghiệm A/B/C/D trong file Word này. Thầy hãy tải "File mẫu Word (.docx)" để xem định dạng nhé!'
+        );
+        return;
+      }
+      const existingNonEmpty = editingQuiz.questions.filter((q) => q.question.trim().length > 0);
+      setEditingQuiz({
+        ...editingQuiz,
+        questions: [...existingNonEmpty, ...parsed.quizQuestions],
+      });
+      const extras: string[] = [];
+      if (parsed.equationCount > 0) extras.push(`${parsed.equationCount} công thức toán`);
+      if (parsed.extractedImageCount > 0) extras.push(`${parsed.extractedImageCount} hình vẽ`);
+      onNotify?.(
+        `Đã nhập ${parsed.quizQuestions.length} câu từ file Word${extras.length ? ` (${extras.join(', ')})` : ''}!`
+      );
+    } catch {
+      onNotify?.('Không thể đọc file Word. Vui lòng chọn đúng file Microsoft Word định dạng .docx!');
+    } finally {
+      if (docxInputRef.current) docxInputRef.current.value = '';
+    }
+  };
+
+  const handleQuickUploadDocxFromLibrary = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = await parseDocxFile(file, 20);
+      if (parsed.quizQuestions.length === 0) {
+        onNotify?.(
+          'File Word chưa có câu trắc nghiệm A/B/C/D hợp lệ. Thầy bấm "Mẫu Word (.docx)" để xem mẫu chuẩn nhé!'
+        );
+        return;
+      }
+      const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      const detectedGrade = detectQuestionSetForClassName(activeClassName);
+      setEditingQuiz({
+        id: `quiz_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: cleanName || `Bộ đề nhập từ Word (${parsed.quizQuestions.length} câu)`,
+        gradeKey: detectedGrade,
+        questions: parsed.quizQuestions,
+        updatedAt: Date.now(),
+      });
+      setViewMode('editor');
+      const extras: string[] = [];
+      if (parsed.equationCount > 0) extras.push(`${parsed.equationCount} công thức toán`);
+      if (parsed.extractedImageCount > 0) extras.push(`${parsed.extractedImageCount} hình vẽ`);
+      onNotify?.(
+        `Đã tải lên ${parsed.quizQuestions.length} câu từ Word${extras.length ? ` (${extras.join(', ')})` : ''}! Kiểm tra rồi bấm "Lưu bộ đề".`
+      );
+    } catch {
+      onNotify?.('Không thể đọc file Word. Vui lòng lưu dưới định dạng .docx (Word 2007 trở lên)!');
+    } finally {
+      if (libraryDocxInputRef.current) libraryDocxInputRef.current.value = '';
+    }
   };
 
   // --- POST-GAME GRADEBOOK & REWARD INTEGRATION ---
@@ -1554,11 +1625,31 @@ D. $90^\\circ$`;
           <div className="flex items-center flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setIsWordImportOpen((v) => !v)}
-              className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+              onClick={() => docxInputRef.current?.click()}
+              className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
+              title="Nhập trực tiếp file Word (.docx) — tự giữ công thức toán, hình vẽ và đáp án gạch chân/màu đỏ!"
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>Dán nhanh từ Word</span>
+              <span>Nhập file Word (.docx)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsWordImportOpen((v) => !v)}
+              className="px-3 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-400 border border-indigo-500/30 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Dán nhanh chữ</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadWordTextTemplate}
+              className="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+              title="Tải file mẫu Microsoft Word (.docx) có sẵn công thức toán và đáp án gạch chân"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Mẫu Word</span>
             </button>
 
             <button
@@ -1568,7 +1659,7 @@ D. $90^\\circ$`;
               title="Tải file Excel mẫu chuẩn 8 cột để soạn đề rồi tải lên"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>File mẫu Excel</span>
+              <span>Mẫu Excel</span>
             </button>
 
             <button
@@ -1649,7 +1740,7 @@ D. $90^\\circ$`;
                   className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-500 border border-amber-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Tải file mẫu Word (.txt)</span>
+                  <span>Tải file mẫu Word (.docx)</span>
                 </button>
                 <button
                   type="button"
@@ -1939,6 +2030,13 @@ D. $90^\\circ$`;
           onChange={handleImportExcelQuiz}
         />
         <input
+          ref={docxInputRef}
+          type="file"
+          accept=".docx"
+          className="hidden"
+          onChange={handleImportDocxIntoEditor}
+        />
+        <input
           ref={questionImageInputRef}
           type="file"
           accept="image/*"
@@ -2021,6 +2119,30 @@ D. $90^\\circ$`;
         <div className="flex items-center flex-wrap gap-2">
           <button
             type="button"
+            onClick={() => libraryDocxInputRef.current?.click()}
+            className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-display font-black flex items-center gap-1.5 shadow-xs cursor-pointer"
+            title="Chèn trực tiếp đề từ file Word (.docx) — tự giữ công thức toán, hình vẽ và đáp án gạch chân/màu đỏ"
+          >
+            <FileText className="w-4 h-4" />
+            <span>Tải lên Word (.docx)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadWordTextTemplate}
+            className={`px-3 py-2 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer ${
+              isLightMode
+                ? 'bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100'
+                : 'bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25'
+            }`}
+            title="Tải file mẫu Microsoft Word (.docx) có sẵn công thức toán & đáp án gạch chân"
+          >
+            <Download className="w-4 h-4" />
+            <span>Mẫu Word</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleDownloadQuizExcelTemplate}
             className={`px-3 py-2 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer ${
               isLightMode
@@ -2030,7 +2152,7 @@ D. $90^\\circ$`;
             title="Tải file Excel mẫu có sẵn hướng dẫn để Thầy nhập câu hỏi rồi tải lên"
           >
             <Download className="w-4 h-4" />
-            <span>Tải file mẫu Excel</span>
+            <span>Mẫu Excel</span>
           </button>
 
           <button
@@ -2058,7 +2180,7 @@ D. $90^\\circ$`;
               }`}
             >
               <Smartphone className="w-4 h-4 text-indigo-400" />
-              <span>Nhập PIN (Chế độ HS)</span>
+              <span>Nhập PIN (HS)</span>
             </button>
           )}
 
@@ -2077,6 +2199,13 @@ D. $90^\\circ$`;
             accept=".xlsx,.xls,.csv"
             className="hidden"
             onChange={handleQuickUploadExcelFromLibrary}
+          />
+          <input
+            ref={libraryDocxInputRef}
+            type="file"
+            accept=".docx"
+            className="hidden"
+            onChange={handleQuickUploadDocxFromLibrary}
           />
         </div>
       </div>

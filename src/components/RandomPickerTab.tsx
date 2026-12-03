@@ -52,6 +52,7 @@ import {
   exerciseImageStorage,
   compressExerciseImage,
 } from '../services/exerciseImageStorage';
+import { parseDocxFile } from '../services/docxQuizParser';
 import { QuestionBankModal } from './QuestionBankModal';
 import { ExerciseImageModal } from './ExerciseImageModal';
 import { MathText, containsMathFormula } from './MathText';
@@ -200,6 +201,7 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
     scale: number;
   } | null>(null);
   const quickStageImgInputRef = useRef<HTMLInputElement | null>(null);
+  const quickStageDocxInputRef = useRef<HTMLInputElement | null>(null);
   const quickComposerImgInputRef = useRef<HTMLInputElement | null>(null);
   const hasUsedCurrentPreSpinRef = useRef<boolean>(false);
 
@@ -1272,6 +1274,16 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 <span>Nhập / Dán đề bài</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => quickStageDocxInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display font-black flex items-center gap-1 shadow-xs cursor-pointer"
+                title="Chèn trực tiếp bài tập từ file Microsoft Word (.docx) kèm công thức toán & hình vẽ"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Chèn file Word (.docx)</span>
               </button>
 
               <button
@@ -2761,6 +2773,50 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
           </div>
         </div>
       )}
+
+      {/* Hidden Quick Stage Word (.docx) Input */}
+      <input
+        ref={quickStageDocxInputRef}
+        type="file"
+        accept=".docx"
+        className="hidden"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            try {
+              const parsed = await parseDocxFile(f);
+              if (parsed.exerciseDeckItems.length > 0) {
+                const current = exerciseImageStorage.getDeck();
+                const startIdx = current.items.length;
+                const updatedDeck: ExerciseImageDeckState = {
+                  enabled: true,
+                  autoAdvance: true,
+                  activeIndex: startIdx,
+                  items: [...current.items, ...parsed.exerciseDeckItems],
+                };
+                setExerciseDeck(updatedDeck);
+                exerciseImageStorage.saveDeck(updatedDeck);
+                setPickedDeckIndex(startIdx);
+                setIsDeckAnswerRevealed(false);
+                setIsPreSpinCollapsed(false);
+                hasUsedCurrentPreSpinRef.current = false;
+                onQuestionBankChanged?.();
+                setAwardedFeedback(
+                  `📄 Đã chèn ${parsed.exerciseDeckItems.length} bài tập từ file Word lên sân khấu trước khi quay!`
+                );
+                window.setTimeout(() => setAwardedFeedback(null), 3200);
+              } else {
+                setAwardedFeedback('Không tìm thấy nội dung bài tập trong file Word này.');
+                window.setTimeout(() => setAwardedFeedback(null), 2600);
+              }
+            } catch {
+              setAwardedFeedback('Không thể đọc file Word. Hãy chọn đúng định dạng .docx!');
+              window.setTimeout(() => setAwardedFeedback(null), 2600);
+            }
+          }
+          if (quickStageDocxInputRef.current) quickStageDocxInputRef.current.value = '';
+        }}
+      />
 
       {/* Hidden Quick Stage Image Input */}
       <input
