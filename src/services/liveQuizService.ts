@@ -65,6 +65,10 @@ export interface LiveQuizPublicQuestion {
   imageUrl?: string;
   options: string[];
   timeLimit: number;
+  /** Optional live remaining seconds (used when Host grants +15s mid-question or student refreshes) */
+  remainingSec?: number;
+  /** Incremented whenever Host clicks +15s live extension on current question */
+  extraTimeSeq?: number;
   pointsMultiplier: 1 | 2;
   /** Populated ONLY in 'reveal' phase — never transmitted during 'question' phase! */
   correctIndex?: number;

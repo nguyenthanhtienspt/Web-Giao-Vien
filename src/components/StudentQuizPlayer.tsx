@@ -18,7 +18,11 @@ import {
   LiveQuizRoomState,
   StudentActionMessage,
 } from '../services/liveQuizService';
-import { KAHOOT_OPTION_STYLES, PLAYER_AVATARS } from '../services/quizStorage';
+import {
+  KAHOOT_OPTION_STYLES,
+  PLAYER_AVATARS,
+  formatQuizClock,
+} from '../services/quizStorage';
 import { MathText } from './MathText';
 
 interface StudentQuizPlayerProps {
@@ -67,6 +71,7 @@ export const StudentQuizPlayer: React.FC<StudentQuizPlayerProps> = ({
   const requestSyncRef = useRef<(() => void) | null>(null);
   const questionStartPerfRef = useRef<number>(0);
   const lastSeenQuestionKeyRef = useRef<string>('');
+  const lastSeenExtraTimeSeqRef = useRef<number>(0);
 
   const playerId = activePin ? getOrCreatePlayerId(activePin) : '';
 
@@ -133,16 +138,36 @@ export const StudentQuizPlayer: React.FC<StudentQuizPlayerProps> = ({
     }
   }, [hasJoined, selectedName, selectedAvatar, roomState, connStatus, playerId]);
 
-  // Reset precision response stopwatch & local countdown whenever a new question starts
+  // Reset precision response stopwatch & local countdown whenever a new question starts (or Host adds +15s live)
   useEffect(() => {
     if (!roomState) return;
     const qKey = `${roomState.phase}_${roomState.questionIndex}`;
-    if (qKey === lastSeenQuestionKeyRef.current) return;
+    const extSeq = roomState.currentQuestion?.extraTimeSeq ?? 0;
+
+    if (qKey === lastSeenQuestionKeyRef.current) {
+      if (
+        roomState.phase === 'question' &&
+        roomState.currentQuestion &&
+        extSeq > lastSeenExtraTimeSeqRef.current
+      ) {
+        lastSeenExtraTimeSeqRef.current = extSeq;
+        if (typeof roomState.currentQuestion.remainingSec === 'number') {
+          setLocalCountdown(roomState.currentQuestion.remainingSec);
+        }
+      }
+      return;
+    }
+
     lastSeenQuestionKeyRef.current = qKey;
+    lastSeenExtraTimeSeqRef.current = extSeq;
 
     if (roomState.phase === 'question' && roomState.currentQuestion) {
       questionStartPerfRef.current = performance.now();
-      setLocalCountdown(roomState.currentQuestion.timeLimit);
+      setLocalCountdown(
+        typeof roomState.currentQuestion.remainingSec === 'number'
+          ? roomState.currentQuestion.remainingSec
+          : roomState.currentQuestion.timeLimit
+      );
     } else if (roomState.phase === 'podium') {
       const myRank =
         [...roomState.players]
@@ -572,9 +597,13 @@ export const StudentQuizPlayer: React.FC<StudentQuizPlayerProps> = ({
                       CÂU {qIdx + 1}/{roomState.totalQuestions}
                       {q.pointsMultiplier === 2 ? ' · ⚡ X2 ĐIỂM!' : ''}
                     </span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-indigo-600 text-white flex items-center gap-1 tabular-nums">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-white flex items-center gap-1 tabular-nums ${
+                        localCountdown <= 5 ? 'bg-rose-600 animate-pulse' : 'bg-indigo-600'
+                      }`}
+                    >
                       <Clock className="w-3 h-3" />
-                      <span>{localCountdown}s</span>
+                      <span>{formatQuizClock(localCountdown)}</span>
                     </span>
                   </div>
                   <p className="text-sm sm:text-base font-display font-black text-white leading-snug">

@@ -38,6 +38,41 @@ export const KAHOOT_OPTION_STYLES = [
   },
 ] as const;
 
+export const QUIZ_TIME_PRESETS: { seconds: number; label: string; shortLabel: string }[] = [
+  { seconds: 5, label: '5 giây', shortLabel: '5s' },
+  { seconds: 10, label: '10 giây', shortLabel: '10s' },
+  { seconds: 15, label: '15 giây', shortLabel: '15s' },
+  { seconds: 20, label: '20 giây', shortLabel: '20s' },
+  { seconds: 30, label: '30 giây', shortLabel: '30s' },
+  { seconds: 45, label: '45 giây', shortLabel: '45s' },
+  { seconds: 60, label: '1 phút (60s)', shortLabel: '1p' },
+  { seconds: 90, label: '1 phút 30s (90s)', shortLabel: '1p30' },
+  { seconds: 120, label: '2 phút (120s)', shortLabel: '2p' },
+  { seconds: 180, label: '3 phút (180s)', shortLabel: '3p' },
+  { seconds: 240, label: '4 phút (240s)', shortLabel: '4p' },
+  { seconds: 300, label: '5 phút (300s)', shortLabel: '5p' },
+];
+
+export const QUIZ_TIME_PRESET_VALUES = new Set(QUIZ_TIME_PRESETS.map((p) => p.seconds));
+
+/** Human-friendly Vietnamese label for duration dropdowns & summaries (e.g. "45 giây", "1 phút 30s", "2 phút"). */
+export function formatQuizDurationLabel(seconds: number): string {
+  const s = Math.max(5, Math.round(seconds));
+  if (s < 60) return `${s} giây`;
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem === 0 ? `${mins} phút` : `${mins} phút ${rem}s`;
+}
+
+/** Compact countdown clock string for projector & mobile timer badges (e.g. "45s", "1:30"). */
+export function formatQuizClock(seconds: number, appendUnitWhenShort: boolean = true): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return appendUnitWhenShort ? `${s}s` : `${s}`;
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
+}
+
 export const PLAYER_AVATARS = [
   '🦊',
   '🐼',

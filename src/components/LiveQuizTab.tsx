@@ -31,6 +31,10 @@ import { QuizQuestion, QuizSet } from '../types';
 import {
   quizStorage,
   KAHOOT_OPTION_STYLES,
+  QUIZ_TIME_PRESETS,
+  QUIZ_TIME_PRESET_VALUES,
+  formatQuizDurationLabel,
+  formatQuizClock,
   parseBulkMultipleChoiceText,
 } from '../services/quizStorage';
 import {
@@ -97,6 +101,8 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
   const [editingQuiz, setEditingQuiz] = useState<QuizSet | null>(null);
   const [isWordImportOpen, setIsWordImportOpen] = useState<boolean>(false);
   const [wordRawText, setWordRawText] = useState<string>('');
+  const [bulkTimeInput, setBulkTimeInput] = useState<string>('30');
+  const [customTimeQuestionIds, setCustomTimeQuestionIds] = useState<Record<string, boolean>>({});
   const [attachingQuestionIdx, setAttachingQuestionIdx] = useState<number | null>(null);
   const excelInputRef = useRef<HTMLInputElement | null>(null);
   const docxInputRef = useRef<HTMLInputElement | null>(null);
@@ -114,6 +120,7 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
   >('connecting');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [isQrZoomed, setIsQrZoomed] = useState<boolean>(false);
+  const [isLobbyTimingOpen, setIsLobbyTimingOpen] = useState<boolean>(false);
   const [allowCustomName, setAllowCustomName] = useState<boolean>(students.length === 0);
 
   const [phase, setPhase] = useState<
@@ -134,6 +141,8 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
   const activeQuizRef = useRef(activeQuiz);
   const playersRef = useRef(players);
   const allowCustomNameRef = useRef(allowCustomName);
+  const questionTimeLeftRef = useRef<number>(questionTimeLeft);
+  const extraTimeSeqRef = useRef<number>(0);
   const questionStartWallMsRef = useRef<number>(0);
   const studentActionHandlerRef = useRef<(msg: StudentActionMessage) => void>(() => {});
 
@@ -142,6 +151,7 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
   activeQuizRef.current = activeQuiz;
   playersRef.current = players;
   allowCustomNameRef.current = allowCustomName;
+  questionTimeLeftRef.current = questionTimeLeft;
 
   useEffect(() => {
     return exerciseImageStorage.subscribe(() => setImgTick((t) => t + 1));
@@ -198,6 +208,12 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
         imageUrl: mobileSafeImg,
         options: q.options,
         timeLimit: q.timeLimit,
+        ...(overridePhase === 'question'
+          ? {
+              remainingSec: questionTimeLeftRef.current,
+              extraTimeSeq: extraTimeSeqRef.current,
+            }
+          : {}),
         pointsMultiplier: q.pointsMultiplier,
         ...(overridePhase === 'reveal' ? { correctIndex: q.correctIndex } : {}),
       };
@@ -453,6 +469,8 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
         const q = activeQuizRef.current?.questions[questionIdxRef.current];
         const limit = q?.timeLimit || 20;
         questionStartWallMsRef.current = Date.now();
+        extraTimeSeqRef.current = 0;
+        questionTimeLeftRef.current = limit;
         setQuestionTimeLeft(limit);
         setPhase('question');
         phaseRef.current = 'question';
@@ -492,7 +510,55 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
 
   const forceEndQuestionNow = () => {
     if (phase !== 'question') return;
+    questionTimeLeftRef.current = 0;
     setQuestionTimeLeft(0);
+  };
+
+  // Live +15s / +30s extension during an active question (syncs immediately to all student phones!)
+  const handleExtendActiveQuestionTime = (deltaSec: number) => {
+    if (phase !== 'question' || !activeQuizRef.current) return;
+    const curIdx = questionIdxRef.current;
+    const nextRemaining = Math.min(600, questionTimeLeftRef.current + deltaSec);
+    questionTimeLeftRef.current = nextRemaining;
+    extraTimeSeqRef.current += 1;
+    setQuestionTimeLeft(nextRemaining);
+
+    // Also bump the question's effective timeLimit for this session so speed scoring remains fair
+    const updatedQuiz: QuizSet = {
+      ...activeQuizRef.current,
+      questions: activeQuizRef.current.questions.map((q, idx) =>
+        idx === curIdx ? { ...q, timeLimit: Math.min(600, q.timeLimit + deltaSec) } : q
+      ),
+    };
+    activeQuizRef.current = updatedQuiz;
+    setActiveQuiz(updatedQuiz);
+
+    soundManager.playWheelTick(1.25);
+    broadcastRoomState('question', curIdx, playersRef.current);
+    onNotify?.(`⏱ Đã cộng thêm +${deltaSec} giây cho câu hiện tại!`);
+  };
+
+  // Update time limit for 1 question or ALL questions directly inside the QR Lobby (without closing room!)
+  const applyLiveLobbyTimeLimit = (target: number | 'all', seconds: number) => {
+    const cleanSec = Math.max(5, Math.min(600, Math.round(seconds)));
+    if (!activeQuizRef.current) return;
+    const updatedQuiz: QuizSet = {
+      ...activeQuizRef.current,
+      questions: activeQuizRef.current.questions.map((q, idx) =>
+        target === 'all' || idx === target ? { ...q, timeLimit: cleanSec } : q
+      ),
+      updatedAt: Date.now(),
+    };
+    activeQuizRef.current = updatedQuiz;
+    setActiveQuiz(updatedQuiz);
+
+    // Persist updated durations to saved quiz library too so next class keeps the teacher's settings
+    if (quizSets.some((s) => s.id === updatedQuiz.id)) {
+      persistQuizSets(quizSets.map((s) => (s.id === updatedQuiz.id ? updatedQuiz : s)));
+    }
+    if (target === 'all') {
+      onNotify?.(`⏱ Đã đặt thời gian tất cả ${updatedQuiz.questions.length} câu thành ${formatQuizDurationLabel(cleanSec)}!`);
+    }
   };
 
   const advanceFromReveal = () => {
@@ -572,6 +638,7 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
         ...q,
         question: q.question.trim(),
         options: q.options.map((o) => o.trim()),
+        timeLimit: Math.max(5, Math.min(600, Math.round(q.timeLimit || 20))),
       }))
       .filter((q) => q.question.length > 0 && q.options.filter(Boolean).length >= 2);
 
@@ -641,7 +708,7 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
         question: qText,
         options: opts,
         correctIndex: ansMap[ansRaw] !== undefined ? ansMap[ansRaw] : 0,
-        timeLimit: Number.isFinite(secRaw) && secRaw >= 5 ? Math.min(120, secRaw) : 20,
+        timeLimit: Number.isFinite(secRaw) && secRaw >= 5 ? Math.min(600, secRaw) : 20,
         pointsMultiplier: multRaw === 2 ? 2 : 1,
       });
     });
@@ -1116,6 +1183,86 @@ D. $90^\\circ$`;
                 )}
               </div>
 
+              {/* Quick Time-Per-Question Control right in QR Lobby (no need to close room!) */}
+              <div className="rounded-2xl bg-white/5 border border-white/10 px-3.5 py-2.5 flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                    <span className="font-display font-black text-amber-300 flex items-center gap-1 mr-1">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Thời gian chung:</span>
+                    </span>
+                    {[15, 20, 30, 45, 60, 90, 120, 180].map((sec) => {
+                      const allMatch =
+                        activeQuiz.questions.length > 0 &&
+                        activeQuiz.questions.every((q) => q.timeLimit === sec);
+                      const preset = QUIZ_TIME_PRESETS.find((p) => p.seconds === sec);
+                      return (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => applyLiveLobbyTimeLimit('all', sec)}
+                          className={`px-2 py-1 rounded-lg font-bold text-[11px] cursor-pointer border ${
+                            allMatch
+                              ? 'bg-amber-400 text-slate-950 border-amber-300 font-black shadow-xs'
+                              : 'bg-slate-900/80 hover:bg-indigo-600/70 text-slate-200 border-white/15'
+                          }`}
+                        >
+                          {preset?.shortLabel || `${sec}s`}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsLobbyTimingOpen((v) => !v)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer shrink-0 ${
+                      isLobbyTimingOpen
+                        ? 'bg-indigo-600 text-white border-indigo-400'
+                        : 'bg-white/10 hover:bg-white/20 text-indigo-200 border-white/15'
+                    }`}
+                  >
+                    {isLobbyTimingOpen
+                      ? 'Thu gọn từng câu ▲'
+                      : `Chỉnh riêng từng câu (${formatQuizDurationLabel(
+                          activeQuiz.questions.reduce((acc, q) => acc + (q.timeLimit || 20), 0)
+                        )}) ▾`}
+                  </button>
+                </div>
+
+                {isLobbyTimingOpen && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 pt-1.5 border-t border-white/10 max-h-36 overflow-y-auto pr-1">
+                    {activeQuiz.questions.map((q, idx) => (
+                      <label
+                        key={q.id}
+                        className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-white/10 text-xs"
+                      >
+                        <span className="font-display font-black text-amber-300 shrink-0">
+                          Câu {idx + 1}
+                        </span>
+                        <select
+                          value={QUIZ_TIME_PRESET_VALUES.has(q.timeLimit) ? String(q.timeLimit) : 'custom'}
+                          onChange={(e) => {
+                            if (e.target.value === 'custom') return;
+                            applyLiveLobbyTimeLimit(idx, Number(e.target.value));
+                          }}
+                          className="bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-0.5 text-[11px] font-bold text-white cursor-pointer outline-none"
+                        >
+                          {QUIZ_TIME_PRESETS.map((p) => (
+                            <option key={p.seconds} value={String(p.seconds)}>
+                              {p.label}
+                            </option>
+                          ))}
+                          {!QUIZ_TIME_PRESET_VALUES.has(q.timeLimit) && (
+                            <option value="custom">{formatQuizDurationLabel(q.timeLimit)}</option>
+                          )}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* Joined Student Badges */}
               <div className="min-h-[210px] max-h-[42vh] overflow-y-auto rounded-2xl bg-black/30 border border-white/10 p-4">
                 {players.length === 0 ? (
@@ -1211,14 +1358,23 @@ D. $90^\\circ$`;
                   </div>
 
                   <div
-                    className={`w-14 h-14 rounded-2xl font-display font-black text-2xl flex items-center justify-center tabular-nums shadow-lg ${
+                    className={`min-w-16 px-3 h-14 rounded-2xl font-display font-black text-2xl flex items-center justify-center tabular-nums shadow-lg ${
                       questionTimeLeft <= 5
                         ? 'bg-rose-600 text-white animate-pulse'
                         : 'bg-amber-400 text-slate-950'
                     }`}
                   >
-                    {questionTimeLeft}
+                    {formatQuizClock(questionTimeLeft, false)}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleExtendActiveQuestionTime(15)}
+                    className="px-3 py-2 rounded-xl bg-emerald-600/80 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer shadow-xs"
+                    title="Cộng thêm 15 giây cho câu hiện tại (đồng bộ sang cả điện thoại học sinh)"
+                  >
+                    +15s
+                  </button>
 
                   <button
                     type="button"
@@ -1821,6 +1977,116 @@ D. $90^\\circ$`;
           </div>
         )}
 
+        {/* Bulk Per-Question Time Bar (Apply to all questions in 1 click or customize individually below) */}
+        {(() => {
+          const totalQuizSec = editingQuiz.questions.reduce(
+            (sum, q) => sum + (q.timeLimit || 20),
+            0
+          );
+          const applyBulkTimeToAll = (sec: number) => {
+            const cleanSec = Math.max(5, Math.min(600, Math.round(sec)));
+            setEditingQuiz({
+              ...editingQuiz,
+              questions: editingQuiz.questions.map((item) => ({ ...item, timeLimit: cleanSec })),
+            });
+            setCustomTimeQuestionIds({});
+            setBulkTimeInput(String(cleanSec));
+            onNotify?.(
+              `⏱ Đã đặt thời gian tất cả ${editingQuiz.questions.length} câu thành ${formatQuizDurationLabel(cleanSec)}!`
+            );
+          };
+
+          return (
+            <div
+              className={`px-4 py-2.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 ${
+                isLightMode
+                  ? 'bg-white border-slate-200 text-light-ink shadow-xs'
+                  : 'bg-dark-surface border-slate-800 text-dark-ink'
+              }`}
+            >
+              <div className="flex items-center flex-wrap gap-1.5 text-xs">
+                <span className="font-display font-black flex items-center gap-1.5 mr-1 text-indigo-400">
+                  <Clock className="w-4 h-4" />
+                  <span>Đặt thời gian chung ({editingQuiz.questions.length} câu):</span>
+                </span>
+                {[10, 15, 20, 30, 45, 60, 90, 120, 180, 300].map((sec) => {
+                  const allMatch =
+                    editingQuiz.questions.length > 0 &&
+                    editingQuiz.questions.every((q) => q.timeLimit === sec);
+                  const preset = QUIZ_TIME_PRESETS.find((p) => p.seconds === sec);
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => applyBulkTimeToAll(sec)}
+                      className={`px-2 py-1 rounded-lg font-bold text-[11px] border cursor-pointer ${
+                        allMatch
+                          ? 'bg-amber-400 text-slate-950 border-amber-500 font-black shadow-xs'
+                          : isLightMode
+                            ? 'bg-slate-50 hover:bg-indigo-50 border-slate-300 text-slate-700'
+                            : 'bg-dark-canvas hover:bg-slate-800 border-slate-700 text-slate-200'
+                      }`}
+                    >
+                      {preset?.shortLabel || `${sec}s`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center flex-wrap gap-2 text-xs">
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={5}
+                    max={600}
+                    value={bulkTimeInput}
+                    onChange={(e) => setBulkTimeInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        const parsed = parseInt(bulkTimeInput, 10);
+                        if (Number.isFinite(parsed) && parsed >= 5) {
+                          applyBulkTimeToAll(parsed);
+                        }
+                      }
+                    }}
+                    className={`w-16 px-2 py-1 rounded-lg border text-xs font-bold text-center outline-none tabular-nums ${
+                      isLightMode
+                        ? 'bg-slate-50 border-slate-300 text-slate-900'
+                        : 'bg-dark-canvas border-slate-700 text-white'
+                    }`}
+                    aria-label="Nhập số giây tùy chỉnh cho tất cả câu"
+                  />
+                  <span className="text-[11px] font-bold opacity-75">giây</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const parsed = parseInt(bulkTimeInput, 10);
+                      if (!Number.isFinite(parsed) || parsed < 5) {
+                        onNotify?.('Vui lòng nhập số giây từ 5 đến 600 (tối đa 10 phút)!');
+                        return;
+                      }
+                      applyBulkTimeToAll(parsed);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[11px] cursor-pointer"
+                  >
+                    Áp dụng hết
+                  </button>
+                </div>
+
+                <span
+                  className={`px-2.5 py-1 rounded-lg font-display font-black text-[11px] ${
+                    isLightMode
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      : 'bg-emerald-950/60 text-emerald-300 border border-emerald-700/50'
+                  }`}
+                >
+                  Tổng đề: ~{formatQuizDurationLabel(totalQuizSec)}
+                </span>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Question Cards List */}
         <div className="flex flex-col gap-3.5">
           {editingQuiz.questions.map((q, qIndex) => {
@@ -1841,12 +2107,26 @@ D. $90^\\circ$`;
                   </span>
 
                   <div className="flex items-center flex-wrap gap-2">
-                    <label className="flex items-center gap-1 text-xs font-bold">
-                      <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <Clock className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                       <select
-                        value={q.timeLimit}
+                        value={
+                          customTimeQuestionIds[q.id] || !QUIZ_TIME_PRESET_VALUES.has(q.timeLimit)
+                            ? 'custom'
+                            : String(q.timeLimit)
+                        }
                         onChange={(e) => {
+                          if (e.target.value === 'custom') {
+                            setCustomTimeQuestionIds((prev) => ({ ...prev, [q.id]: true }));
+                            return;
+                          }
                           const sec = Number(e.target.value);
+                          setCustomTimeQuestionIds((prev) => {
+                            if (!prev[q.id]) return prev;
+                            const next = { ...prev };
+                            delete next[q.id];
+                            return next;
+                          });
                           setEditingQuiz({
                             ...editingQuiz,
                             questions: editingQuiz.questions.map((item, i) =>
@@ -1857,14 +2137,59 @@ D. $90^\\circ$`;
                         className={`px-2 py-1 rounded-lg border text-xs font-bold cursor-pointer ${
                           isLightMode ? 'bg-slate-50 border-slate-300' : 'bg-dark-canvas border-slate-700'
                         }`}
+                        aria-label={`Thời gian cho câu ${qIndex + 1}`}
                       >
-                        {[10, 15, 20, 30, 45, 60].map((s) => (
-                          <option key={s} value={s}>
-                            {s} giây
+                        {QUIZ_TIME_PRESETS.map((p) => (
+                          <option key={p.seconds} value={String(p.seconds)}>
+                            {p.label}
                           </option>
                         ))}
+                        <option value="custom">Tùy chỉnh (giây)...</option>
                       </select>
-                    </label>
+
+                      {(customTimeQuestionIds[q.id] || !QUIZ_TIME_PRESET_VALUES.has(q.timeLimit)) && (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={5}
+                            max={600}
+                            value={q.timeLimit > 0 ? q.timeLimit : ''}
+                            onChange={(e) => {
+                              const str = e.target.value;
+                              const parsed = str === '' ? 0 : parseInt(str, 10);
+                              const sec = Number.isFinite(parsed)
+                                ? Math.max(0, Math.min(600, parsed))
+                                : 0;
+                              setEditingQuiz({
+                                ...editingQuiz,
+                                questions: editingQuiz.questions.map((item, i) =>
+                                  i === qIndex ? { ...item, timeLimit: sec } : item
+                                ),
+                              });
+                            }}
+                            onBlur={() => {
+                              const clamped = Math.max(5, Math.min(600, q.timeLimit || 20));
+                              if (clamped !== q.timeLimit) {
+                                setEditingQuiz({
+                                  ...editingQuiz,
+                                  questions: editingQuiz.questions.map((item, i) =>
+                                    i === qIndex ? { ...item, timeLimit: clamped } : item
+                                  ),
+                                });
+                              }
+                            }}
+                            placeholder="giây"
+                            className={`w-16 px-2 py-1 rounded-lg border text-xs font-black text-center outline-none tabular-nums ${
+                              isLightMode
+                                ? 'bg-white border-indigo-400 text-indigo-900'
+                                : 'bg-slate-950 border-indigo-500 text-amber-300'
+                            }`}
+                            aria-label={`Nhập số giây tùy chỉnh cho câu ${qIndex + 1}`}
+                          />
+                          <span className="text-[11px] font-bold opacity-75">giây</span>
+                        </div>
+                      )}
+                    </div>
 
                     <button
                       type="button"
@@ -2039,7 +2364,8 @@ D. $90^\\circ$`;
                     question: '',
                     options: ['', '', '', ''],
                     correctIndex: 0,
-                    timeLimit: 20,
+                    timeLimit:
+                      editingQuiz.questions[editingQuiz.questions.length - 1]?.timeLimit || 20,
                     pointsMultiplier: 1,
                   },
                 ],
@@ -2260,7 +2586,10 @@ D. $90^\\circ$`;
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-400 font-display font-black text-xs">
-                  {QUESTION_SET_LABELS[qs.gradeKey]} · {qs.questions.length} câu hỏi
+                  {QUESTION_SET_LABELS[qs.gradeKey]} · {qs.questions.length} câu hỏi · ⏱{' '}
+                  {formatQuizDurationLabel(
+                    qs.questions.reduce((acc, q) => acc + (q.timeLimit || 20), 0)
+                  )}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
