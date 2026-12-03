@@ -26,6 +26,7 @@ import {
   ZoomIn,
   Volume2,
   RefreshCw,
+  Search,
 } from 'lucide-react';
 import { QuizQuestion, QuizSet } from '../types';
 import {
@@ -121,6 +122,7 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [isQrZoomed, setIsQrZoomed] = useState<boolean>(false);
   const [isLobbyTimingOpen, setIsLobbyTimingOpen] = useState<boolean>(false);
+  const [leaderboardSearch, setLeaderboardSearch] = useState<string>('');
   const [allowCustomName, setAllowCustomName] = useState<boolean>(students.length === 0);
 
   const [phase, setPhase] = useState<
@@ -1491,79 +1493,263 @@ D. $90^\\circ$`;
           </div>
         )}
 
-        {/* PHASE E: LIVE INTER-ROUND LEADERBOARD */}
-        {phase === 'leaderboard' && (
-          <div className="rounded-[28px] bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-950 border-2 border-amber-400/60 p-6 sm:p-8 text-white flex flex-col gap-5 shadow-2xl">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <span className="text-xs font-black uppercase tracking-wider text-amber-400">
-                  SAU CÂU {questionIdx + 1} / {activeQuiz.questions.length}
-                </span>
-                <h2 className="text-2xl sm:text-4xl font-display font-black flex items-center gap-2.5">
-                  <Trophy className="w-8 h-8 text-amber-400" />
-                  <span>BẢNG XẾP HẠNG TẠM THỜI</span>
-                </h2>
+        {/* PHASE E: LIVE INTER-ROUND LEADERBOARD (ALL STUDENTS VISIBLE ON PROJECTOR) */}
+        {phase === 'leaderboard' && (() => {
+          const totalPlayers = sortedStandings.length;
+          const correctLastRound = players.filter(
+            (p) => p.answersByQuestion[questionIdx]?.isCorrect
+          ).length;
+          const searchNorm = leaderboardSearch.trim().toLowerCase();
+          const top3 = sortedStandings.slice(0, 3);
+          const rest = sortedStandings.slice(3);
+          const filteredAll = searchNorm
+            ? sortedStandings
+                .map((p, idx) => ({ p, rank: idx + 1 }))
+                .filter(({ p }) => p.name.toLowerCase().includes(searchNorm))
+            : null;
+          const gridColsClass =
+            totalPlayers >= 25
+              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2'
+              : totalPlayers >= 13
+                ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'
+                : 'grid-cols-1 sm:grid-cols-2 gap-2.5';
+          const compactDensity = totalPlayers >= 25;
+
+          return (
+            <div className="rounded-[28px] bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-950 border-2 border-amber-400/60 p-4 sm:p-6 text-white flex flex-col gap-4 shadow-2xl">
+              {/* Header + Live Stats + Next Question Button */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-black uppercase tracking-wider">
+                    <span className="text-amber-400">
+                      SAU CÂU {questionIdx + 1} / {activeQuiz.questions.length}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-indigo-500/25 text-indigo-200 border border-indigo-400/30">
+                      {totalPlayers} học sinh
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                      Đúng câu vừa rồi: {correctLastRound}/{totalPlayers} HS
+                    </span>
+                  </div>
+                  <h2 className="text-2xl sm:text-3xl font-display font-black flex items-center gap-2 mt-0.5">
+                    <Trophy className="w-7 h-7 text-amber-400 shrink-0" />
+                    <span>BẢNG XẾP HẠNG TOÀN LỚP</span>
+                  </h2>
+                </div>
+
+                <div className="flex items-center flex-wrap gap-2">
+                  {totalPlayers >= 10 && (
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={leaderboardSearch}
+                        onChange={(e) => setLeaderboardSearch(e.target.value)}
+                        placeholder="Tìm tên HS..."
+                        className="w-36 sm:w-44 pl-8 pr-7 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-amber-400 text-xs font-bold text-white outline-none"
+                      />
+                      {leaderboardSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setLeaderboardSearch('')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs font-black cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLeaderboardSearch('');
+                      triggerStartQuestion(questionIdx + 1);
+                    }}
+                    className="px-5 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-display font-black text-sm sm:text-base flex items-center gap-2 shadow-xl cursor-pointer"
+                  >
+                    <span>Câu tiếp theo ({questionIdx + 2}/{activeQuiz.questions.length})</span>
+                    <ArrowRight className="w-5 h-5" />
+                  </button>
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => triggerStartQuestion(questionIdx + 1)}
-                className="px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-display font-black text-base sm:text-lg flex items-center gap-2 shadow-xl cursor-pointer"
-              >
-                <span>Câu tiếp theo ({questionIdx + 2}/{activeQuiz.questions.length})</span>
-                <ArrowRight className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-2.5 max-w-3xl mx-auto w-full">
-              {sortedStandings.slice(0, 8).map((p, idx) => (
-                <div
-                  key={p.id}
-                  className={`px-4 py-3 rounded-2xl border flex items-center justify-between gap-3 ${
-                    idx === 0
-                      ? 'bg-amber-400 text-slate-950 border-white font-black shadow-lg'
-                      : idx === 1
-                        ? 'bg-slate-200 text-slate-950 border-slate-100 font-bold'
-                        : idx === 2
-                          ? 'bg-amber-700/80 text-white border-amber-500 font-bold'
-                          : 'bg-slate-900/85 text-white border-slate-800'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-8 text-center font-display font-black text-xl">
-                      {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
-                    </span>
-                    <span className="text-2xl">{p.avatar}</span>
-                    <span className="font-display font-black text-base sm:text-xl truncate">
-                      {p.name}
-                    </span>
-                    {p.streak >= 2 && (
-                      <span className="px-2 py-0.5 rounded-full bg-orange-500 text-white text-xs font-black flex items-center gap-0.5">
-                        <Flame className="w-3 h-3" />
-                        <span>{p.streak}</span>
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-3 shrink-0">
-                    {p.lastDelta > 0 && (
-                      <span
-                        className={`px-2 py-0.5 rounded-lg text-xs font-black ${
-                          idx <= 1 ? 'bg-emerald-700 text-white' : 'bg-emerald-500/20 text-emerald-300'
+              {filteredAll ? (
+                /* Filtered Search View */
+                <div className={`grid ${gridColsClass} w-full`}>
+                  {filteredAll.length === 0 ? (
+                    <div className="col-span-full py-6 text-center text-sm text-slate-400 font-bold">
+                      Không tìm thấy học sinh nào khớp với &ldquo;{leaderboardSearch}&rdquo;
+                    </div>
+                  ) : (
+                    filteredAll.map(({ p, rank }) => (
+                      <div
+                        key={p.id}
+                        className={`px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-2 ${
+                          rank === 1
+                            ? 'bg-amber-400 text-slate-950 border-white font-black'
+                            : rank === 2
+                              ? 'bg-slate-200 text-slate-950 border-slate-100 font-bold'
+                              : rank === 3
+                                ? 'bg-amber-700/85 text-white border-amber-400 font-bold'
+                                : 'bg-slate-900/90 text-white border-indigo-400/50'
                         }`}
                       >
-                        +{p.lastDelta}
-                      </span>
-                    )}
-                    <span className="font-display font-black text-lg sm:text-2xl tabular-nums">
-                      {p.score}đ
-                    </span>
-                  </div>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-7 text-center font-display font-black text-sm shrink-0">
+                            {rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`}
+                          </span>
+                          <span className="text-lg shrink-0">{p.avatar}</span>
+                          <span className="font-display font-black text-sm truncate">{p.name}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {p.lastDelta > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black">
+                              +{p.lastDelta}
+                            </span>
+                          )}
+                          <span className="font-display font-black text-base tabular-nums">
+                            {p.score}đ
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
-              ))}
+              ) : (
+                <>
+                  {/* Top 3 Horizontal Spotlight Row (saves vertical height so ALL 40+ students fit cleanly!) */}
+                  {top3.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 w-full">
+                      {top3.map((p, idx) => (
+                        <div
+                          key={p.id}
+                          className={`px-4 py-3 rounded-2xl border-2 flex items-center justify-between gap-2.5 shadow-lg ${
+                            idx === 0
+                              ? 'bg-gradient-to-r from-amber-400 via-amber-400 to-orange-400 text-slate-950 border-white'
+                              : idx === 1
+                                ? 'bg-slate-200 text-slate-950 border-white/80'
+                                : 'bg-gradient-to-r from-amber-800/90 to-amber-700/85 text-white border-amber-400/80'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="text-2xl shrink-0">
+                              {idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'}
+                            </span>
+                            <span className="text-2xl shrink-0">{p.avatar}</span>
+                            <div className="min-w-0">
+                              <div className="font-display font-black text-sm sm:text-base truncate leading-tight">
+                                {p.name}
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[11px] font-bold opacity-85 mt-0.5">
+                                <span>
+                                  Đúng {p.correctCount}/{questionIdx + 1}
+                                </span>
+                                {p.streak >= 2 && (
+                                  <span className="px-1.5 py-0.2 rounded-full bg-orange-600 text-white text-[10px] font-black inline-flex items-center gap-0.5">
+                                    <Flame className="w-2.5 h-2.5" />
+                                    {p.streak}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <div className="font-display font-black text-lg sm:text-xl tabular-nums leading-none">
+                              {p.score}đ
+                            </div>
+                            {p.lastDelta > 0 && (
+                              <span
+                                className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-black ${
+                                  idx <= 1
+                                    ? 'bg-emerald-700 text-white'
+                                    : 'bg-emerald-500/25 text-emerald-200'
+                                }`}
+                              >
+                                +{p.lastDelta}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* ALL Remaining Students (#4 .. #N) in Auto-Scaling Multi-Column Grid */}
+                  {rest.length > 0 && (
+                    <div className={`grid ${gridColsClass} w-full`}>
+                      {rest.map((p, idx) => {
+                        const rank = idx + 4;
+                        const answeredRightLast = p.answersByQuestion[questionIdx]?.isCorrect;
+                        return (
+                          <div
+                            key={p.id}
+                            className={`${
+                              compactDensity ? 'px-2.5 py-1.5 rounded-xl' : 'px-3.5 py-2.5 rounded-2xl'
+                            } border flex items-center justify-between gap-2 transition-colors ${
+                              answeredRightLast
+                                ? 'bg-slate-900/95 border-emerald-500/35 text-white'
+                                : 'bg-slate-900/75 border-slate-800 text-slate-200'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`${
+                                  compactDensity ? 'w-6 text-xs' : 'w-7 text-sm'
+                                } text-center font-display font-black text-indigo-300 shrink-0 tabular-nums`}
+                              >
+                                #{rank}
+                              </span>
+                              <span className={compactDensity ? 'text-base shrink-0' : 'text-lg shrink-0'}>
+                                {p.avatar}
+                              </span>
+                              <div className="min-w-0">
+                                <div
+                                  className={`font-display font-bold truncate leading-tight ${
+                                    compactDensity ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+                                  }`}
+                                >
+                                  {p.name}
+                                </div>
+                                <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-semibold">
+                                  <span>
+                                    {p.correctCount}/{questionIdx + 1} câu
+                                  </span>
+                                  {p.streak >= 2 && (
+                                    <span className="text-orange-400 font-black inline-flex items-center gap-0.5">
+                                      <Flame className="w-2.5 h-2.5" />
+                                      {p.streak}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {p.lastDelta > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-black tabular-nums">
+                                  +{p.lastDelta}
+                                </span>
+                              )}
+                              <span
+                                className={`font-display font-black text-amber-300 tabular-nums ${
+                                  compactDensity ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+                                }`}
+                              >
+                                {p.score}đ
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* PHASE F: GRAND FINALE PODIUM + 1-CLICK SCOREBOARD SYNC */}
         {phase === 'podium' && (
@@ -1701,24 +1887,120 @@ D. $90^\\circ$`;
               </div>
             </div>
 
-            {/* Remaining Standings List */}
-            {sortedStandings.length > 3 && (
-              <div className="max-h-56 overflow-y-auto rounded-2xl bg-black/25 border border-white/10 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs sm:text-sm">
-                {sortedStandings.slice(3).map((p, idx) => (
-                  <div
-                    key={p.id}
-                    className="px-3.5 py-2 rounded-xl bg-slate-900/80 flex items-center justify-between"
-                  >
-                    <span className="font-bold truncate">
-                      #{idx + 4} {p.avatar} {p.name}
-                    </span>
-                    <span className="font-mono font-bold text-amber-300 shrink-0">
-                      {p.correctCount}/{activeQuiz.questions.length} câu · {p.score}đ
-                    </span>
+            {/* Complete Unclipped Full-Class Standings Board (ALL students visible on projector!) */}
+            {sortedStandings.length > 0 && (() => {
+              const totalQ = Math.max(1, activeQuiz.questions.length);
+              const searchNorm = leaderboardSearch.trim().toLowerCase();
+              const visibleAll = sortedStandings
+                .map((p, idx) => ({ p, rank: idx + 1 }))
+                .filter(({ p }) => !searchNorm || p.name.toLowerCase().includes(searchNorm));
+              const compactGrid = sortedStandings.length >= 25;
+              const colsClass =
+                sortedStandings.length >= 25
+                  ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2'
+                  : sortedStandings.length >= 13
+                    ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'
+                    : 'grid-cols-1 sm:grid-cols-2 gap-2.5';
+
+              return (
+                <div className="rounded-2xl bg-black/25 border border-white/10 p-3.5 sm:p-4 flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Users className="w-4 h-4 text-amber-400" />
+                      <h3 className="font-display font-black text-sm sm:text-base uppercase tracking-wide text-amber-300">
+                        BẢNG XẾP HẠNG ĐẦY ĐỦ TOÀN LỚP ({sortedStandings.length} HỌC SINH)
+                      </h3>
+                    </div>
+
+                    {sortedStandings.length >= 10 && (
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={leaderboardSearch}
+                          onChange={(e) => setLeaderboardSearch(e.target.value)}
+                          placeholder="Tìm nhanh học sinh..."
+                          className="w-40 sm:w-48 pl-8 pr-7 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-amber-400 text-xs font-bold text-white outline-none"
+                        />
+                        {leaderboardSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setLeaderboardSearch('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs font-black cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
-                ))}
-              </div>
-            )}
+
+                  <div className={`grid ${colsClass}`}>
+                    {visibleAll.length === 0 ? (
+                      <div className="col-span-full py-5 text-center text-xs text-slate-400 font-bold">
+                        Không tìm thấy học sinh nào khớp với &ldquo;{leaderboardSearch}&rdquo;
+                      </div>
+                    ) : (
+                      visibleAll.map(({ p, rank }) => {
+                        const grade10 = Math.round(((p.correctCount / totalQ) * 10) * 2) / 2;
+                        return (
+                          <div
+                            key={p.id}
+                            className={`${
+                              compactGrid ? 'px-2.5 py-2 rounded-xl' : 'px-3.5 py-2.5 rounded-xl'
+                            } border flex items-center justify-between gap-2 ${
+                              rank === 1
+                                ? 'bg-amber-400/20 border-amber-400/70 text-amber-100'
+                                : rank === 2
+                                  ? 'bg-slate-200/15 border-slate-300/60 text-white'
+                                  : rank === 3
+                                    ? 'bg-amber-700/30 border-amber-500/60 text-amber-100'
+                                    : 'bg-slate-900/85 border-slate-800 text-slate-100'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`${
+                                  compactGrid ? 'w-6 text-xs' : 'w-7 text-sm'
+                                } text-center font-display font-black shrink-0 tabular-nums ${
+                                  rank <= 3 ? '' : 'text-indigo-300'
+                                }`}
+                              >
+                                {rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`}
+                              </span>
+                              <span className={compactGrid ? 'text-base shrink-0' : 'text-lg shrink-0'}>
+                                {p.avatar}
+                              </span>
+                              <div className="min-w-0">
+                                <div
+                                  className={`font-display font-bold truncate leading-tight ${
+                                    compactGrid ? 'text-xs sm:text-sm' : 'text-sm'
+                                  }`}
+                                >
+                                  {p.name}
+                                </div>
+                                <div className="text-[10px] text-slate-300/85 font-semibold tabular-nums">
+                                  Đúng {p.correctCount}/{totalQ} câu · Hệ 10:{' '}
+                                  <strong className="text-emerald-300">{grade10}đ</strong>
+                                </div>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`font-display font-black text-amber-300 shrink-0 tabular-nums ${
+                                compactGrid ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+                              }`}
+                            >
+                              {p.score}đ
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
 

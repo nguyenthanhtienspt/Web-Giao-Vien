@@ -654,7 +654,7 @@ export const StudentQuizPlayer: React.FC<StudentQuizPlayerProps> = ({
 
             return (
               <div
-                className={`w-full max-w-sm rounded-3xl p-7 text-center flex flex-col items-center gap-3 shadow-2xl border-2 ${
+                className={`w-full max-w-md rounded-3xl p-6 text-center flex flex-col items-center gap-3 shadow-2xl border-2 ${
                   wasCorrect
                     ? 'bg-emerald-950/90 border-emerald-400 text-white'
                     : 'bg-rose-950/90 border-rose-400 text-white'
@@ -696,30 +696,107 @@ export const StudentQuizPlayer: React.FC<StudentQuizPlayerProps> = ({
                     <span>Xếp hạng hiện tại: <strong className="text-amber-300">#{myRank}/{sortedPlayers.length}</strong></span>
                   </div>
                 )}
+
+                {roomState.phase === 'leaderboard' && sortedPlayers.length > 0 && (
+                  <div className="mt-2 pt-3 border-t border-white/15 w-full text-left flex flex-col gap-1.5">
+                    <div className="text-[11px] font-black uppercase tracking-wider text-amber-300 flex items-center justify-between">
+                      <span>🏆 Bảng xếp hạng lớp ({sortedPlayers.length} HS)</span>
+                    </div>
+                    <div className="max-h-52 overflow-y-auto flex flex-col gap-1 pr-0.5">
+                      {sortedPlayers.map((p, idx) => {
+                        const isMe = p.id === playerId;
+                        return (
+                          <div
+                            key={p.id}
+                            className={`px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-xs ${
+                              isMe
+                                ? 'bg-amber-400 text-slate-950 font-black'
+                                : 'bg-black/30 text-slate-100 font-bold'
+                            }`}
+                          >
+                            <span className="truncate">
+                              {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}{' '}
+                              {p.avatar} {p.name}
+                              {isMe ? ' (Em)' : ''}
+                            </span>
+                            <span className="shrink-0 tabular-nums font-black">{p.score}đ</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()
         ) : (
-          /* FINAL PODIUM ON STUDENT PHONE */
-          <div className="w-full max-w-sm rounded-3xl bg-gradient-to-b from-amber-500/20 via-slate-900 to-slate-900 border-2 border-amber-400 p-7 text-center flex flex-col items-center gap-3 shadow-2xl">
-            <div className="text-6xl">
-              {myRank === 1 ? '🥇' : myRank === 2 ? '🥈' : myRank === 3 ? '🥉' : '🏅'}
+          /* FINAL PODIUM + FULL CLASS STANDINGS ON STUDENT PHONE */
+          <div className="w-full max-w-md flex flex-col gap-3">
+            <div className="w-full rounded-3xl bg-gradient-to-b from-amber-500/20 via-slate-900 to-slate-900 border-2 border-amber-400 p-6 text-center flex flex-col items-center gap-2.5 shadow-2xl">
+              <div className="text-5xl">
+                {myRank === 1 ? '🥇' : myRank === 2 ? '🥈' : myRank === 3 ? '🥉' : '🏅'}
+              </div>
+              <span className="px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 font-display font-black text-xs uppercase">
+                CHUNG CUỘC
+              </span>
+              <h2 className="text-3xl font-display font-black text-white">
+                {myRank ? `HẠNG #${myRank}/${sortedPlayers.length}` : 'HOÀN THÀNH'}
+              </h2>
+              {myPlayer && (
+                <>
+                  <p className="text-xl font-display font-black text-amber-300">
+                    {myPlayer.score} điểm
+                  </p>
+                  <p className="text-xs text-slate-300 font-bold">
+                    Trả lời đúng {myPlayer.correctCount} / {roomState.totalQuestions} câu
+                  </p>
+                </>
+              )}
             </div>
-            <span className="px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 font-display font-black text-xs uppercase">
-              CHUNG CUỘC
-            </span>
-            <h2 className="text-3xl font-display font-black text-white">
-              {myRank ? `HẠNG #${myRank}` : 'HOÀN THÀNH'}
-            </h2>
-            {myPlayer && (
-              <>
-                <p className="text-xl font-display font-black text-amber-300">
-                  {myPlayer.score} điểm
-                </p>
-                <p className="text-xs text-slate-300 font-bold">
-                  Trả lời đúng {myPlayer.correctCount} / {roomState.totalQuestions} câu
-                </p>
-              </>
+
+            {sortedPlayers.length > 0 && (
+              <div className="w-full rounded-3xl bg-slate-900/95 border border-slate-800 p-4 flex flex-col gap-2 shadow-xl">
+                <div className="flex items-center justify-between text-xs font-black uppercase text-amber-300">
+                  <span>🏆 Bảng xếp hạng cả lớp</span>
+                  <span className="text-slate-400">{sortedPlayers.length} học sinh</span>
+                </div>
+                <div className="max-h-72 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
+                  {sortedPlayers.map((p, idx) => {
+                    const isMe = p.id === playerId;
+                    return (
+                      <div
+                        key={p.id}
+                        className={`px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-xs ${
+                          isMe
+                            ? 'bg-amber-400 text-slate-950 font-black ring-2 ring-white'
+                            : idx < 3
+                              ? 'bg-indigo-950/80 border border-indigo-500/40 text-white font-bold'
+                              : 'bg-slate-950/75 text-slate-200 font-semibold'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-6 text-center font-display font-black shrink-0">
+                            {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
+                          </span>
+                          <span className="shrink-0">{p.avatar}</span>
+                          <span className="truncate">
+                            {p.name}
+                            {isMe ? ' (Em)' : ''}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                          <span className={isMe ? 'text-slate-800 font-bold' : 'text-slate-400'}>
+                            {p.correctCount}/{roomState.totalQuestions}
+                          </span>
+                          <span className={isMe ? 'font-black' : 'font-black text-amber-300'}>
+                            {p.score}đ
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
         )}

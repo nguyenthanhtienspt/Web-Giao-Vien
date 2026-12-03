@@ -1336,37 +1336,69 @@ export const ScoreboardTab: React.FC<ScoreboardTabProps> = ({
                 </div>
               )}
 
-              {/* Full Ranked Bar List */}
+              {/* Full Ranked Bar List (ALL students visible on projector — zero slicing!) */}
               {rankedStudents.length > 3 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {rankedStudents.slice(3, 15).map((st) => {
-                    const r = getStudentRank(st.name) || 4;
-                    return (
-                      <div
-                        key={st.name}
-                        className={`px-4 py-2.5 rounded-2xl border flex items-center justify-between gap-3 ${
-                          isLightMode
-                            ? 'bg-white border-slate-200'
-                            : 'bg-slate-900/80 border-slate-800'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-7 h-7 rounded-lg bg-indigo-500/20 text-indigo-400 font-display font-black text-xs flex items-center justify-center shrink-0">
-                            #{r}
-                          </span>
-                          <div className="min-w-0">
-                            <span className="font-bold text-sm truncate block">{st.name}</span>
-                            <span className="text-[11px] text-slate-400">
-                              Điểm: {st.grades.map(formatGradeValue).join(', ')}
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between text-xs font-bold px-1">
+                    <span className={isLightMode ? 'text-slate-600' : 'text-slate-300'}>
+                      Bảng xếp hạng đầy đủ toàn lớp ({rankedStudents.length} học sinh có điểm)
+                    </span>
+                  </div>
+                  <div
+                    className={`grid gap-2 ${
+                      rankedStudents.length >= 25
+                        ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
+                        : rankedStudents.length >= 13
+                          ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                          : 'grid-cols-1 md:grid-cols-2'
+                    }`}
+                  >
+                    {rankedStudents.slice(3).map((st) => {
+                      const r = getStudentRank(st.name) || 4;
+                      const isCompact = rankedStudents.length >= 25;
+                      return (
+                        <div
+                          key={st.name}
+                          className={`${
+                            isCompact ? 'px-3 py-2 rounded-xl' : 'px-4 py-2.5 rounded-2xl'
+                          } border flex items-center justify-between gap-2 ${
+                            isLightMode
+                              ? 'bg-white border-slate-200'
+                              : 'bg-slate-900/80 border-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`${
+                                isCompact ? 'w-6 h-6 text-[11px]' : 'w-7 h-7 text-xs'
+                              } rounded-lg bg-indigo-500/20 text-indigo-400 font-display font-black flex items-center justify-center shrink-0 tabular-nums`}
+                            >
+                              #{r}
                             </span>
+                            <div className="min-w-0">
+                              <span
+                                className={`font-bold truncate block ${
+                                  isCompact ? 'text-xs sm:text-sm' : 'text-sm'
+                                }`}
+                              >
+                                {st.name}
+                              </span>
+                              <span className="text-[10px] text-slate-400 truncate block">
+                                Điểm: {st.grades.map(formatGradeValue).join(', ')}
+                              </span>
+                            </div>
                           </div>
+                          <span
+                            className={`font-display font-black text-emerald-500 shrink-0 tabular-nums ${
+                              isCompact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+                            }`}
+                          >
+                            {formatGradeValue(st.sum)}đ
+                          </span>
                         </div>
-                        <span className="font-display font-black text-emerald-500 shrink-0 tabular-nums">
-                          {formatGradeValue(st.sum)}đ
-                        </span>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </>
