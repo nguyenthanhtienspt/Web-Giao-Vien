@@ -50,8 +50,9 @@ import {
 } from '../services/liveQuizService';
 import { soundManager } from '../services/sound';
 import { parseDocxFile, downloadSampleQuizDocx } from '../services/docxQuizParser';
-import { MathText, containsMathFormula } from './MathText';
+import { MathText } from './MathText';
 import { MathToolbar } from './MathToolbar';
+import { MathEditableField } from './MathEditableField';
 
 interface LiveQuizTabProps {
   isLightMode: boolean;
@@ -154,6 +155,13 @@ export const LiveQuizTab: React.FC<LiveQuizTabProps> = ({
   useEffect(() => {
     setQuizSets(quizStorage.getQuizSets());
   }, [activeClassName]);
+
+  // Always reset scroll cleanly to top when opening Editor or Live Stage
+  useEffect(() => {
+    if (viewMode === 'editor' || viewMode === 'live') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [viewMode]);
 
   const persistQuizSets = (next: QuizSet[]) => {
     setQuizSets(next);
@@ -1625,9 +1633,12 @@ D. $90^\\circ$`;
           <div className="flex items-center flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => docxInputRef.current?.click()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                docxInputRef.current?.click();
+              }}
+              aria-label="Nhập trực tiếp file Word (.docx) giữ công thức toán, hình vẽ và đáp án"
               className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs"
-              title="Nhập trực tiếp file Word (.docx) — tự giữ công thức toán, hình vẽ và đáp án gạch chân/màu đỏ!"
             >
               <FileText className="w-3.5 h-3.5" />
               <span>Nhập file Word (.docx)</span>
@@ -1645,8 +1656,8 @@ D. $90^\\circ$`;
             <button
               type="button"
               onClick={handleDownloadWordTextTemplate}
+              aria-label="Tải file mẫu Microsoft Word (.docx)"
               className="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 text-xs font-black flex items-center gap-1.5 cursor-pointer"
-              title="Tải file mẫu Microsoft Word (.docx) có sẵn công thức toán và đáp án gạch chân"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Mẫu Word</span>
@@ -1655,8 +1666,8 @@ D. $90^\\circ$`;
             <button
               type="button"
               onClick={handleDownloadQuizExcelTemplate}
+              aria-label="Tải file Excel mẫu chuẩn 8 cột"
               className="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-500 border border-amber-500/40 text-xs font-black flex items-center gap-1.5 cursor-pointer"
-              title="Tải file Excel mẫu chuẩn 8 cột để soạn đề rồi tải lên"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Mẫu Excel</span>
@@ -1664,42 +1675,65 @@ D. $90^\\circ$`;
 
             <button
               type="button"
-              onClick={() => excelInputRef.current?.click()}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                excelInputRef.current?.click();
+              }}
+              aria-label="Nhập câu hỏi từ file Excel"
               className="px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-500 border border-emerald-500/30 text-xs font-black flex items-center gap-1.5 cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               <span>Nhập Excel</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setEditingQuiz(null);
-                setViewMode('library');
-              }}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                isLightMode
-                  ? 'border-slate-300 text-light-ink hover:bg-slate-100'
-                  : 'border-slate-700 text-dark-ink hover:bg-dark-elevated'
-              }`}
-            >
-              Hủy
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSaveEditedQuiz}
-              className="px-4 py-2 rounded-xl bg-secondary hover:bg-emerald-600 text-on-secondary font-display font-black text-xs sm:text-sm flex items-center gap-1.5 shadow cursor-pointer"
-            >
-              <Check className="w-4 h-4" />
-              <span>Lưu bộ đề ({editingQuiz.questions.length} câu)</span>
-            </button>
           </div>
         </div>
 
-        {/* Sticky 1-Click Mathematical Symbol Keypad */}
-        <div className="sticky top-16 z-20">
-          <MathToolbar isLightMode={isLightMode} defaultExpanded={true} />
+        {/* Full-bleed 100% Opaque Sticky Action & Collapsible Math Bar (zero overlap / zero bleed-through) */}
+        <div
+          className={`md:sticky md:top-[56px] z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 py-2 border-b transition-colors ${
+            isLightMode
+              ? 'bg-light-canvas border-slate-200 shadow-xs'
+              : 'bg-dark-canvas border-slate-800/90 shadow-[0_8px_20px_-8px_rgba(0,0,0,0.85)]'
+          }`}
+        >
+          <MathToolbar
+            isLightMode={isLightMode}
+            defaultExpanded={false}
+            compact
+            rightActions={
+              <>
+                <span
+                  className={`text-[11px] font-semibold hidden lg:inline mr-1 ${
+                    isLightMode ? 'text-slate-600' : 'text-slate-400'
+                  }`}
+                >
+                  Nhấn vào câu hỏi hoặc đáp án để sửa
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingQuiz(null);
+                    setViewMode('library');
+                  }}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                    isLightMode
+                      ? 'bg-white border-slate-300 text-light-ink hover:bg-slate-100'
+                      : 'bg-dark-elevated border-slate-700 text-dark-ink hover:bg-slate-700'
+                  }`}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveEditedQuiz}
+                  className="px-3.5 py-1.5 rounded-xl bg-secondary hover:bg-emerald-600 text-on-secondary font-display font-black text-xs sm:text-sm flex items-center gap-1.5 shadow cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Lưu bộ đề ({editingQuiz.questions.length} câu)</span>
+                </button>
+              </>
+            }
+          />
         </div>
 
         {/* Fast Word / Text Importer Drawer */}
@@ -1771,7 +1805,7 @@ D. $90^\\circ$`;
             return (
               <div
                 key={q.id}
-                className={`p-4 sm:p-5 rounded-2xl border flex flex-col gap-3 ${
+                className={`scroll-mt-36 p-4 sm:p-5 rounded-2xl border flex flex-col gap-3 ${
                   isLightMode ? 'bg-white border-slate-200 shadow-xs' : 'bg-dark-surface border-slate-800'
                 }`}
               >
@@ -1863,40 +1897,21 @@ D. $90^\\circ$`;
                   </div>
                 </div>
 
-                {/* Question Prompt Input */}
-                <input
-                  type="text"
+                {/* Question Prompt (WYSIWYG KaTeX display -> click to edit multi-line) */}
+                <MathEditableField
+                  variant="question"
                   value={q.question}
-                  onChange={(e) =>
+                  onChange={(nextVal) =>
                     setEditingQuiz({
                       ...editingQuiz,
                       questions: editingQuiz.questions.map((item, i) =>
-                        i === qIndex ? { ...item, question: e.target.value } : item
+                        i === qIndex ? { ...item, question: nextVal } : item
                       ),
                     })
                   }
                   placeholder="Nhập nội dung câu hỏi trắc nghiệm (dùng Bàn phím Toán học ở trên để chèn phân số, căn, góc...)"
-                  className={`w-full px-3.5 py-2.5 rounded-xl border font-bold text-sm sm:text-base outline-none ${
-                    isLightMode
-                      ? 'bg-slate-50 border-slate-300 text-light-ink'
-                      : 'bg-dark-canvas border-slate-700 text-dark-ink'
-                  }`}
+                  isLightMode={isLightMode}
                 />
-
-                {containsMathFormula(q.question) && (
-                  <div
-                    className={`px-3.5 py-2 rounded-xl border text-sm sm:text-base font-bold flex items-center gap-2 flex-wrap ${
-                      isLightMode
-                        ? 'bg-emerald-50/80 border-emerald-200 text-slate-900'
-                        : 'bg-emerald-950/30 border-emerald-700/50 text-emerald-100'
-                    }`}
-                  >
-                    <span className="text-[11px] font-black uppercase text-emerald-500 shrink-0">
-                      Xem trước SGK:
-                    </span>
-                    <MathText text={q.question} />
-                  </div>
-                )}
 
                 {attachedImg && (
                   <div className="relative w-44 h-28 rounded-xl bg-white border border-slate-300 p-1.5 flex items-center justify-center">
@@ -1918,7 +1933,7 @@ D. $90^\\circ$`;
                   </div>
                 )}
 
-                {/* 4 Kahoot Answer Inputs */}
+                {/* 4 Kahoot Answer Inputs (WYSIWYG KaTeX display -> click to edit, zero text clipping) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {[0, 1, 2, 3].map((optIdx) => {
                     const st = KAHOOT_OPTION_STYLES[optIdx];
@@ -1926,69 +1941,58 @@ D. $90^\\circ$`;
                     return (
                       <div
                         key={optIdx}
-                        className={`p-2 rounded-xl border-2 flex flex-col gap-1.5 ${
+                        className={`p-2.5 rounded-xl border-2 flex items-start gap-2 ${
                           isRight
                             ? 'border-emerald-500 bg-emerald-500/10'
                             : isLightMode
-                              ? 'border-slate-200 bg-slate-50/50'
-                              : 'border-slate-800 bg-dark-canvas/60'
+                              ? 'border-slate-200 bg-slate-50/60'
+                              : 'border-slate-800 bg-dark-canvas/70'
                         }`}
                       >
-                        <div className="flex items-center gap-2">
-                          <span
-                            style={{ backgroundColor: st.barColor }}
-                            className="w-8 h-8 rounded-lg text-white flex items-center justify-center font-black text-sm shrink-0"
-                          >
-                            {st.shape}
-                          </span>
-                          <input
-                            type="text"
-                            value={q.options[optIdx] || ''}
-                            onChange={(e) => {
-                              const nextOpts = [...q.options];
-                              while (nextOpts.length < 4) nextOpts.push('');
-                              nextOpts[optIdx] = e.target.value;
-                              setEditingQuiz({
-                                ...editingQuiz,
-                                questions: editingQuiz.questions.map((item, i) =>
-                                  i === qIndex ? { ...item, options: nextOpts } : item
-                                ),
-                              });
-                            }}
-                            placeholder={`Đáp án ${st.label}${optIdx >= 2 ? ' (tùy chọn)' : ''}`}
-                            className="flex-1 bg-transparent text-xs sm:text-sm font-bold outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingQuiz({
-                                ...editingQuiz,
-                                questions: editingQuiz.questions.map((item, i) =>
-                                  i === qIndex ? { ...item, correctIndex: optIdx } : item
-                                ),
-                              })
-                            }
-                            className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer shrink-0 ${
-                              isRight
-                                ? 'bg-emerald-500 text-slate-950'
-                                : isLightMode
-                                  ? 'bg-slate-200 text-slate-600 hover:bg-slate-300'
-                                  : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
-                            }`}
-                            title="Đánh dấu đây là đáp án đúng"
-                          >
-                            {isRight ? '✓ Đúng' : 'Chọn đúng'}
-                          </button>
-                        </div>
-                        {containsMathFormula(q.options[optIdx]) && (
-                          <div
-                            className={`pl-10 text-xs sm:text-sm font-bold ${
-                              isLightMode ? 'text-emerald-800' : 'text-emerald-300'
-                            }`}
-                          >
-                            <MathText text={q.options[optIdx]} />
-                          </div>
-                        )}
+                        <span
+                          style={{ backgroundColor: st.barColor }}
+                          className="w-8 h-8 rounded-lg text-white flex items-center justify-center font-black text-sm shrink-0 mt-0.5"
+                        >
+                          {st.shape}
+                        </span>
+                        <MathEditableField
+                          variant="option"
+                          value={q.options[optIdx] || ''}
+                          onChange={(nextVal) => {
+                            const nextOpts = [...q.options];
+                            while (nextOpts.length < 4) nextOpts.push('');
+                            nextOpts[optIdx] = nextVal;
+                            setEditingQuiz({
+                              ...editingQuiz,
+                              questions: editingQuiz.questions.map((item, i) =>
+                                i === qIndex ? { ...item, options: nextOpts } : item
+                              ),
+                            });
+                          }}
+                          placeholder={`Đáp án ${st.label}${optIdx >= 2 ? ' (tùy chọn)' : ''}`}
+                          isLightMode={isLightMode}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingQuiz({
+                              ...editingQuiz,
+                              questions: editingQuiz.questions.map((item, i) =>
+                                i === qIndex ? { ...item, correctIndex: optIdx } : item
+                              ),
+                            })
+                          }
+                          className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer shrink-0 mt-0.5 ${
+                            isRight
+                              ? 'bg-emerald-500 text-slate-950'
+                              : isLightMode
+                                ? 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+                                : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                          }`}
+                          aria-label="Đánh dấu đây là đáp án đúng"
+                        >
+                          {isRight ? '✓ Đúng' : 'Chọn đúng'}
+                        </button>
                       </div>
                     );
                   })}
@@ -2119,9 +2123,12 @@ D. $90^\\circ$`;
         <div className="flex items-center flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => libraryDocxInputRef.current?.click()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              libraryDocxInputRef.current?.click();
+            }}
+            aria-label="Chèn trực tiếp đề từ file Word (.docx) — tự giữ công thức toán, hình vẽ và đáp án gạch chân/màu đỏ"
             className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-display font-black flex items-center gap-1.5 shadow-xs cursor-pointer"
-            title="Chèn trực tiếp đề từ file Word (.docx) — tự giữ công thức toán, hình vẽ và đáp án gạch chân/màu đỏ"
           >
             <FileText className="w-4 h-4" />
             <span>Tải lên Word (.docx)</span>
@@ -2130,12 +2137,12 @@ D. $90^\\circ$`;
           <button
             type="button"
             onClick={handleDownloadWordTextTemplate}
+            aria-label="Tải file mẫu Microsoft Word (.docx) có sẵn công thức toán và đáp án gạch chân"
             className={`px-3 py-2 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer ${
               isLightMode
                 ? 'bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100'
                 : 'bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25'
             }`}
-            title="Tải file mẫu Microsoft Word (.docx) có sẵn công thức toán & đáp án gạch chân"
           >
             <Download className="w-4 h-4" />
             <span>Mẫu Word</span>
@@ -2144,12 +2151,12 @@ D. $90^\\circ$`;
           <button
             type="button"
             onClick={handleDownloadQuizExcelTemplate}
+            aria-label="Tải file Excel mẫu có sẵn hướng dẫn để nhập câu hỏi rồi tải lên"
             className={`px-3 py-2 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer ${
               isLightMode
                 ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
                 : 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
             }`}
-            title="Tải file Excel mẫu có sẵn hướng dẫn để Thầy nhập câu hỏi rồi tải lên"
           >
             <Download className="w-4 h-4" />
             <span>Mẫu Excel</span>
@@ -2157,13 +2164,16 @@ D. $90^\\circ$`;
 
           <button
             type="button"
-            onClick={() => libraryExcelInputRef.current?.click()}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              libraryExcelInputRef.current?.click();
+            }}
+            aria-label="Tải lên file Excel đề trắc nghiệm để tạo nhanh bộ đề mới"
             className={`px-3 py-2 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer ${
               isLightMode
                 ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
                 : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
             }`}
-            title="Tải lên file Excel đề trắc nghiệm để tạo nhanh bộ đề mới"
           >
             <FileSpreadsheet className="w-4 h-4" />
             <span>Tải lên Excel</span>

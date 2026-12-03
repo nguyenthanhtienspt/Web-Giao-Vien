@@ -468,10 +468,13 @@ export const ExerciseImageModal: React.FC<ExerciseImageModalProps> = ({
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
-                onClick={() => docxFileInputRef.current?.click()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  docxFileInputRef.current?.click();
+                }}
                 disabled={isProcessing}
+                aria-label="Tải file Word (.docx) tự lấy công thức toán, hình vẽ và tách từng bài tập"
                 className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display font-black text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer"
-                title="Tải file Word (.docx) — tự lấy công thức toán, hình vẽ và tách từng bài tập!"
               >
                 <FileText className="w-4 h-4" />
                 <span>{isProcessing ? 'Đang đọc file Word...' : 'Chèn từ file Word (.docx)'}</span>

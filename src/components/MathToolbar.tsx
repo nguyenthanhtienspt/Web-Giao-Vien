@@ -327,6 +327,8 @@ interface MathToolbarProps {
   defaultExpanded?: boolean;
   /** Compact mode for tighter modals */
   compact?: boolean;
+  /** Optional quick action buttons rendered on the right side of the header row */
+  rightActions?: React.ReactNode;
 }
 
 export const MathToolbar: React.FC<MathToolbarProps> = ({
@@ -334,6 +336,7 @@ export const MathToolbar: React.FC<MathToolbarProps> = ({
   onFallbackInsert,
   defaultExpanded = true,
   compact = false,
+  rightActions,
 }) => {
   const [expanded, setExpanded] = useState<boolean>(defaultExpanded);
   const [activeCategory, setActiveCategory] = useState<MathCategoryId>('common');
@@ -387,15 +390,18 @@ export const MathToolbar: React.FC<MathToolbarProps> = ({
 
   return (
     <div
-      className={`rounded-2xl border ${compact ? 'p-2.5' : 'p-3'} flex flex-col gap-2 transition-colors ${
+      className={`rounded-2xl border shadow-md ${compact ? 'p-2.5' : 'p-2.5 sm:p-3'} flex flex-col gap-2 transition-colors ${
         isLightMode
-          ? 'bg-indigo-50/80 border-indigo-200 text-light-ink'
-          : 'bg-slate-900/95 border-indigo-500/40 text-dark-ink'
+          ? 'bg-indigo-50 border-indigo-200 text-light-ink'
+          : 'bg-[#10182d] border-indigo-500/45 text-dark-ink'
       }`}
     >
       {/* Header Row + Category Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 flex-wrap">
+        <div
+          onMouseDown={(e) => e.preventDefault()}
+          className="flex items-center gap-2 flex-wrap"
+        >
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -437,14 +443,18 @@ export const MathToolbar: React.FC<MathToolbarProps> = ({
           )}
         </div>
 
-        <span
-          className={`text-[11px] font-semibold hidden md:inline ${
-            isLightMode ? 'text-indigo-800/80' : 'text-indigo-300/80'
-          }`}
-        >
-          Đặt con trỏ vào ô bất kỳ rồi bấm 1 chạm · Hỗ trợ LaTeX{' '}
-          <code className="px-1 rounded bg-black/15 font-mono">$...$</code>
-        </span>
+        {rightActions ? (
+          <div className="flex items-center gap-2 flex-wrap">{rightActions}</div>
+        ) : (
+          <span
+            className={`text-[11px] font-semibold hidden md:inline ${
+              isLightMode ? 'text-indigo-800/80' : 'text-indigo-300/80'
+            }`}
+          >
+            Đặt con trỏ vào ô bất kỳ rồi bấm 1 chạm · Hỗ trợ LaTeX{' '}
+            <code className="px-1 rounded bg-black/15 font-mono">$...$</code>
+          </span>
+        )}
       </div>
 
       {flashMsg && (
@@ -453,7 +463,10 @@ export const MathToolbar: React.FC<MathToolbarProps> = ({
 
       {/* Symbol Keycaps Grid */}
       {expanded && (
-        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+        <div
+          onMouseDown={(e) => e.preventDefault()}
+          className="flex flex-wrap items-center gap-1.5 pt-0.5"
+        >
           {currentCat.items.map((item, idx) => (
             <button
               key={`${currentCat.id}_${idx}`}

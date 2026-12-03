@@ -1278,9 +1278,12 @@ export const RandomPickerTab: React.FC<RandomPickerTabProps> = ({
 
               <button
                 type="button"
-                onClick={() => quickStageDocxInputRef.current?.click()}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  quickStageDocxInputRef.current?.click();
+                }}
+                aria-label="Chèn trực tiếp bài tập từ file Microsoft Word (.docx) kèm công thức toán và hình vẽ"
                 className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-display font-black flex items-center gap-1 shadow-xs cursor-pointer"
-                title="Chèn trực tiếp bài tập từ file Microsoft Word (.docx) kèm công thức toán & hình vẽ"
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>Chèn file Word (.docx)</span>
